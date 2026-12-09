@@ -19,10 +19,14 @@ services:
       - LLM_PROVIDER=${LLM_PROVIDER:-groq}
       - LLM_MODEL=${LLM_MODEL:-openai/gpt-oss-120b}
       - LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-openai/gpt-oss-20b}
-      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_RPM=${LLM_RPM:-0}
       - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-8}
       - LLM_GLOBAL_BUDGET_S=${LLM_GLOBAL_BUDGET_S:-100}
       - DEMO_RPM=${DEMO_RPM:-15}
+      - ALLOW_LIVE_DEMO=${ALLOW_LIVE_DEMO:-0}
+      - SENTINEL_ADVISOR_TOKEN=${SENTINEL_ADVISOR_TOKEN:-}
+      - SENTINEL_SESSION_SECRET=${SENTINEL_SESSION_SECRET:-}
+      - SENTINEL_DB_PATH=${SENTINEL_DB_PATH:-/tmp/sentinel_cockpit.db}
     depends_on:
       - mock-tools

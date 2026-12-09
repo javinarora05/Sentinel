@@ -1,0 +1,117 @@
+name: Docker Compose CI Verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  docker-compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LLM_API_KEY: ""
+      LLM_PROVIDER: groq
+      LLM_MODEL: openai/gpt-oss-120b
+      LLM_FALLBACK_MODEL: openai/gpt-oss-20b
+      LLM_RPM: "0"
+      LLM_MAX_CONCURRENCY: "8"
+      ALLOW_LIVE_DEMO: "0"
+      SENTINEL_ADVISOR_TOKEN: ci-synthetic-advisor-token
+      SENTINEL_SESSION_SECRET: ci-synthetic-session-secret-32b
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Build and start Docker Compose services
+        run: docker compose up -d --build
+
+      - name: Wait for mock-tools and agent health endpoints
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8081/health >/dev/null && curl -sf http://localhost:8000/health >/dev/null; then
+              echo "Both services healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Services did not become healthy in time"
+          exit 1
+
+      - name: Run zero-LLM smoke checks and auth isolation verification
+        run: |
+          python3 - <<'EOF'
+          import json
+          import urllib.error
+          import urllib.request
+
+          def get(url):
+              with urllib.request.urlopen(url, timeout=10) as r:
+                  return r.status, r.read().decode("utf-8")
+
+          st_h, body_h = get("http://localhost:8000/health")
+          assert st_h == 200
+          health = json.loads(body_h)
+          assert health["status"] == "ok" and health["product"] == "Sentinel"
+
+          st_root, body_root = get("http://localhost:8000/")
+          assert st_root == 200 and "SENTINEL" in body_root
+
+          st_app, body_app = get("http://localhost:8000/app")
+          assert st_app == 200 and "Advisor Cockpit" in body_app
+
+          st_demo, body_demo = get("http://localhost:8000/api/tickets?scope=demo")
+          assert st_demo == 200
+          demo_data = json.loads(body_demo)
+          assert demo_data["scope"] == "demo"
+          assert len(demo_data["tickets"]) == 14
+          # Historical sample metadata only; every record is precomputed from demo_cache.json
+          assert all(r["model_used"] == "precomputed-eval-sample" and r["trace_id"] == "demo-cache" for r in demo_data["tickets"])
+          assert demo_data["summary"]["llm_calls"] == 14
+
+          req_rep = urllib.request.Request(
+              "http://localhost:8000/api/demo/replay?count=14",
+              data=b"",
+              method="POST",
+          )
+          with urllib.request.urlopen(req_rep, timeout=10) as r:
+              rep = json.loads(r.read().decode("utf-8"))
+              assert rep["mode"] == "precomputed_demo_cache"
+              assert rep["replayed"] == 14
+
+          req_prev = urllib.request.Request(
+              "http://localhost:8000/api/demo/process",
+              data=json.dumps({
+                  "thread_id": "CI_ZERO_LLM_1",
+                  "dealership": "Sharma Motors Service",
+                  "now": "2027-01-13T10:30:00+05:30",
+                  "messages": [{"id": "m1", "channel": "whatsapp", "sender": "customer", "phone": "+919800000199", "ts": "2027-01-13T10:30:00+05:30", "type": "text", "text": "Book service tomorrow morning"}]
+              }).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req_prev, timeout=10) as r:
+              prev = json.loads(r.read().decode("utf-8"))
+              assert prev["demo_mode"] == "zero_quota_preview"
+              assert prev["usage"]["llm_calls"] == 0
+
+          try:
+              get("http://localhost:8000/api/tickets?scope=live")
+              raise AssertionError("Unauthenticated live scope must return 401")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 401, f"Expected 401, got {exc.code}"
+
+          print("Zero-LLM Docker Compose smoke checks passed")
+          EOF
+
+      - name: Collect Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: Tear down Compose services
+        if: always()
+        run: docker compose down -v --remove-orphans
