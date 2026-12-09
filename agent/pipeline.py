@@ -1,0 +1,286 @@
+"""End-to-end thread processing pipeline with per-thread idempotency and structured logging."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from pydantic import ValidationError
+
+from .config import Settings
+from .llm_client import LLMClient
+from .models import (
+    BookingOut,
+    EscalationOut,
+    LLMExtraction,
+    SalesLeadOut,
+    ThreadInput,
+    TicketOut,
+    UsageOut,
+    VehicleOut,
+)
+from .preprocess import preprocess_thread
+from .prompt import SYSTEM_PROMPT, build_user_prompt
+from .rules import apply_rules, build_ticket, validate_ticket_dict
+from .tools_client import ToolMetrics, ToolsClient
+
+logger = logging.getLogger("sentinel.pipeline")
+
+
+@dataclass
+class CockpitRecord:
+    thread: dict[str, Any]
+    ticket: dict[str, Any]
+    summary: str
+    why_quotes: dict[str, str]
+    tool_calls: int
+    tool_retries: int
+    tool_errors: list[str]
+    latency_ms: int
+    model_used: str
+    advisor_status: str = "pending"  # "pending" | "approved" | "handed_over"
+    trace_id: str = ""
+
+
+class SentinelPipeline:
+    def __init__(self, settings: Settings, llm: LLMClient, tools: ToolsClient):
+        self.settings = settings
+        self.llm = llm
+        self.tools = tools
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._ticket_cache: dict[str, TicketOut] = {}
+        self.cockpit_records: dict[str, CockpitRecord] = {}
+        self._order: list[str] = []
+
+    def _get_lock(self, thread_id: str) -> asyncio.Lock:
+        if thread_id not in self._locks:
+            self._locks[thread_id] = asyncio.Lock()
+        return self._locks[thread_id]
+
+    def clear_cache(self) -> None:
+        self._ticket_cache.clear()
+        self.cockpit_records.clear()
+        self._order.clear()
+
+    def list_records(self) -> list[CockpitRecord]:
+        return [self.cockpit_records[tid] for tid in reversed(self._order) if tid in self.cockpit_records]
+
+    async def process_thread(self, thread: ThreadInput) -> TicketOut:
+        lock = self._get_lock(thread.thread_id)
+        async with lock:
+            if thread.thread_id in self._ticket_cache:
+                return self._ticket_cache[thread.thread_id]
+
+            t0 = time.perf_counter()
+            trace_id = uuid.uuid4().hex[:12]
+            deadline = time.monotonic() + self.settings.tools_budget_s
+            tool_metrics = ToolMetrics()
+
+            prep = preprocess_thread(thread)
+            customer = await self.tools.lookup_customer(
+                prep.customer_phones,
+                prep.reg_numbers,
+                prep.candidate_names,
+                tool_metrics,
+                deadline,
+            )
+
+            llm_calls = 0
+            prompt_tokens = 0
+            completion_tokens = 0
+            model_used = self.settings.llm_model
+            ext: Optional[LLMExtraction] = None
+
+            user_prompt = build_user_prompt(prep, customer)
+            try:
+                res1 = await self.llm.complete_json(SYSTEM_PROMPT, user_prompt)
+                llm_calls += res1.llm_calls
+                prompt_tokens += res1.prompt_tokens
+                completion_tokens += res1.completion_tokens
+                model_used = res1.model_used
+
+                if res1.parsed is not None:
+                    try:
+                        ext = LLMExtraction.model_validate(res1.parsed)
+                    except ValidationError as ve:
+                        # 1 repair retry
+                        repair_prompt = (
+                            f"{user_prompt}\n\nYour previous JSON failed validation:\n{ve}\n"
+                            f"Previous output:\n{res1.raw_text[:800]}\nReturn ONLY valid JSON."
+                        )
+                        res2 = await self.llm.complete_json(SYSTEM_PROMPT, repair_prompt, use_cache=False)
+                        llm_calls += res2.llm_calls
+                        prompt_tokens += res2.prompt_tokens
+                        completion_tokens += res2.completion_tokens
+                        if res2.parsed is not None:
+                            ext = LLMExtraction.model_validate(res2.parsed)
+                else:
+                    repair_prompt = (
+                        f"{user_prompt}\n\nYour previous response was not valid JSON. Return ONLY valid JSON."
+                    )
+                    res2 = await self.llm.complete_json(SYSTEM_PROMPT, repair_prompt, use_cache=False)
+                    llm_calls += res2.llm_calls
+                    prompt_tokens += res2.prompt_tokens
+                    completion_tokens += res2.completion_tokens
+                    if res2.parsed is not None:
+                        ext = LLMExtraction.model_validate(res2.parsed)
+            except Exception as exc:
+                logger.warning(
+                    json.dumps({"event": "llm_fallback", "trace_id": trace_id, "thread_id": thread.thread_id, "error": str(exc)})
+                )
+
+            usage = UsageOut(
+                llm_calls=llm_calls,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+            )
+
+            if ext is None:
+                # Graceful degradation: always create 1 ticket and return schema-valid needs_human=True
+                cid = customer.get("customer_id") if customer else None
+                ticket_id, _, _ = await self.tools.create_ticket(
+                    thread_id=thread.thread_id,
+                    customer_id=cid,
+                    intent="other",
+                    slot_id=None,
+                    summary="LLM unavailable; flagged for human review",
+                    escalate=False,
+                    metrics=tool_metrics,
+                    deadline=deadline,
+                )
+                ticket = TicketOut(
+                    thread_id=thread.thread_id,
+                    customer_id=cid,
+                    intent="other",
+                    vehicle=VehicleOut(model=None, reg_number=prep.reg_numbers[0] if prep.reg_numbers else None),
+                    issue_category="none",
+                    urgency="medium",
+                    mood="neutral",
+                    requested_slot=None,
+                    booking=BookingOut(status="not_needed", slot_id=None, ticket_id=ticket_id),
+                    escalation=EscalationOut(escalate=False, reason="none"),
+                    sales_lead=SalesLeadOut(is_lead=False, interest="none", evidence=[]),
+                    injection_detected=False,
+                    needs_human=True,
+                    usage=usage,
+                )
+                self._store_result(thread, ticket, "LLM fallback", {}, tool_metrics, t0, model_used, trace_id)
+                return ticket
+
+            cid, vehicle_out, cleaned = apply_rules(ext, prep, customer)
+            needs_human = cleaned.needs_human
+            summary = cleaned.ticket_summary or f"{cleaned.intent} ({cleaned.issue_category})"
+
+            # Slot availability & booking
+            target_slot_id: Optional[str] = None
+            booking_intent = cleaned.intent in ("service_booking", "reschedule", "pickup_drop")
+
+            if booking_intent and cleaned.requested_slot is not None:
+                slot_res = await self.tools.check_slot(
+                    cleaned.requested_slot.date,
+                    cleaned.requested_slot.window,
+                    tool_metrics,
+                    deadline,
+                )
+                if slot_res.status == "available" and slot_res.slot_id:
+                    target_slot_id = slot_res.slot_id
+                elif slot_res.status == "unavailable":
+                    needs_human = True
+
+            ticket_id, booked_slot_id, outcome = await self.tools.create_ticket(
+                thread_id=thread.thread_id,
+                customer_id=cid,
+                intent=cleaned.intent,
+                slot_id=target_slot_id,
+                summary=summary,
+                escalate=cleaned.escalation_escalate,
+                metrics=tool_metrics,
+                deadline=deadline,
+            )
+
+            if outcome == "failed":
+                needs_human = True
+
+            if not booking_intent:
+                booking = BookingOut(status="not_needed", slot_id=None, ticket_id=ticket_id)
+            elif booked_slot_id is not None:
+                booking = BookingOut(status="booked", slot_id=booked_slot_id, ticket_id=ticket_id)
+            else:
+                booking = BookingOut(status="awaiting_customer", slot_id=None, ticket_id=ticket_id)
+
+            cleaned = cleaned.model_copy(update={"needs_human": needs_human})
+            ticket = build_ticket(
+                thread_id=thread.thread_id,
+                customer_id=cid,
+                vehicle=vehicle_out,
+                ext=cleaned,
+                booking=booking,
+                usage=usage,
+            )
+
+            errs = validate_ticket_dict(ticket.model_dump())
+            if errs:
+                logger.error(json.dumps({"event": "schema_error", "trace_id": trace_id, "errors": errs}))
+
+            self._store_result(
+                thread,
+                ticket,
+                summary,
+                cleaned.why_quotes,
+                tool_metrics,
+                t0,
+                model_used,
+                trace_id,
+            )
+            return ticket
+
+    def _store_result(
+        self,
+        thread: ThreadInput,
+        ticket: TicketOut,
+        summary: str,
+        why_quotes: dict[str, str],
+        tool_metrics: ToolMetrics,
+        t0: float,
+        model_used: str,
+        trace_id: str,
+    ) -> None:
+        latency_ms = round((time.perf_counter() - t0) * 1000)
+        self._ticket_cache[thread.thread_id] = ticket
+        if thread.thread_id not in self.cockpit_records:
+            self._order.append(thread.thread_id)
+        self.cockpit_records[thread.thread_id] = CockpitRecord(
+            thread=thread.model_dump(),
+            ticket=ticket.model_dump(),
+            summary=summary,
+            why_quotes=why_quotes,
+            tool_calls=tool_metrics.calls,
+            tool_retries=tool_metrics.retries,
+            tool_errors=tool_metrics.errors,
+            latency_ms=latency_ms,
+            model_used=model_used,
+            advisor_status="handed_over" if ticket.needs_human or ticket.escalation.escalate else "pending",
+            trace_id=trace_id,
+        )
+        logger.info(
+            json.dumps(
+                {
+                    "event": "thread_processed",
+                    "trace_id": trace_id,
+                    "thread_id": thread.thread_id,
+                    "intent": ticket.intent,
+                    "booking_status": ticket.booking.status,
+                    "escalate": ticket.escalation.escalate,
+                    "injection_detected": ticket.injection_detected,
+                    "needs_human": ticket.needs_human,
+                    "llm_calls": ticket.usage.llm_calls,
+                    "tokens": ticket.usage.prompt_tokens + ticket.usage.completion_tokens,
+                    "tool_retries": tool_metrics.retries,
+                    "latency_ms": latency_ms,
+                }
+            )
+        )
