@@ -134,8 +134,14 @@ def infer_fallback_classification(customer_texts: Iterable[str]) -> tuple[str, s
         issue = "battery"
     elif re.search(r"\btyres?|tires?|टायर\b", joined):
         issue = "tyres"
-    elif re.search(r"\bengine|oil\s+leak|इंजन\b", joined):
+    elif re.search(r"\bengine|oil\s+leak|smoke|इंजन|धुआं\b", joined):
         issue = "engine"
+    elif re.search(r"\b(?:touchscreen|music\s+system|headlight|wiper|wiring|electrical|sensor)\b", joined):
+        issue = "electrical"
+    elif re.search(r"\b(?:noise|vibrat|rattle|awaaz|khad)\b", joined):
+        issue = "noise_vibration"
+    elif re.search(r"\b(?:scratch|dent|paint|bumper|body)\b", joined):
+        issue = "body_paint"
     elif re.search(r"\bservice|servicing|सर्विस\b", joined):
         issue = "periodic_service"
     else:
@@ -143,6 +149,8 @@ def infer_fallback_classification(customer_texts: Iterable[str]) -> tuple[str, s
 
     if esc or re.search(r"\b(?:today|aaj|tomorrow|kal|stuck|urgent)\b|आज|कल", joined):
         urgency = "high"
+    elif re.search(r"\b(?:koi\s+jaldi\s+nahi|no\s+rush|next\s+month)\b", joined):
+        urgency = "low"
     else:
         urgency = "medium"
     return intent, issue, urgency

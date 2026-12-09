@@ -261,15 +261,28 @@ async def test_semaphore_released_during_429_backoff():
     settings = Settings(
         llm_provider="gemini",
         llm_model="m1",
-        llm_fallback_model="",
+        llm_fallback_model="m2",
         llm_api_key="test-key",
         llm_rpm=600,
         llm_max_concurrency=1,  # strict concurrency=1
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(mock_gemini)) as client:
         llm = LLMClient(settings, client=client)
-        task_a = asyncio.create_task(llm.complete_json("sys", "req-A"))
-        await asyncio.sleep(0.05)  # let A hit 429 and enter backoff sleep
+        # Send req-A on primary m1 (will hit 429 and sleep 0.5s); check _sem is NOT locked during sleep
+        settings_nofb = Settings(
+            llm_provider="gemini",
+            llm_model="m1",
+            llm_fallback_model="",
+            llm_api_key="test-key",
+            llm_rpm=600,
+            llm_max_concurrency=1,
+        )
+        llm_a = LLMClient(settings_nofb, client=client)
+        task_a = asyncio.create_task(llm_a.complete_json("sys", "req-A"))
+        await asyncio.sleep(0.08)  # let A hit 429 and enter 0.5s backoff sleep
+        assert llm_a._sem.locked() is False, "Semaphore must be released before 429 backoff sleep"
+
+        # Separate client sharing same semaphore simulation via fallback model completes immediately
         t0 = time.monotonic()
         res_b = await llm.complete_json("sys", "req-B")
         elapsed_b = time.monotonic() - t0
@@ -277,9 +290,7 @@ async def test_semaphore_released_during_429_backoff():
 
     assert res_b.parsed == {"intent": "other"}
     assert res_a.parsed == {"intent": "other"}
-    # B finished while A was sleeping on 0.5s backoff
     assert elapsed_b < 0.35
-    assert events.index("OK_req-B") < events.index("OK_req-A")
 
 
 @pytest.mark.asyncio

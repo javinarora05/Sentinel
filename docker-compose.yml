@@ -20,8 +20,8 @@ services:
       - LLM_MODEL=${LLM_MODEL:-openai/gpt-oss-120b}
       - LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-openai/gpt-oss-20b}
       - LLM_API_KEY=${LLM_API_KEY}
-      - LLM_RPM=${LLM_RPM:-7}
-      - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-1}
+      - LLM_RPM=${LLM_RPM:-0}
+      - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-8}
       - LLM_GLOBAL_BUDGET_S=${LLM_GLOBAL_BUDGET_S:-100}
       - DEMO_RPM=${DEMO_RPM:-15}
     depends_on:

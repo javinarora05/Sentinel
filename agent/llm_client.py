@@ -1,4 +1,4 @@
-"""Unified async LLM client for Gemini, Groq, OpenRouter, and Ollama free tiers."""
+"""Unified async LLM client with adaptive header-driven AIMD pacing and fallback."""
 from __future__ import annotations
 
 import asyncio
@@ -6,9 +6,10 @@ import hashlib
 import json
 import os
 import random
+import re
 import time
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 import httpx
 
@@ -30,8 +31,45 @@ class LLMResult:
     cached: bool = False
 
 
+def parse_duration_seconds(val: Optional[str]) -> Optional[float]:
+    """Parse header durations like '12', '3.5s', '577ms', '1m26.4s', '1h2m3s' into seconds."""
+    if not val:
+        return None
+    s = val.strip().lower()
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    total = 0.0
+    matched = False
+    for num_str, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", s):
+        matched = True
+        num = float(num_str)
+        if unit == "ms":
+            total += num / 1000.0
+        elif unit == "s":
+            total += num
+        elif unit == "m":
+            total += num * 60.0
+        elif unit == "h":
+            total += num * 3600.0
+    return total if matched else None
+
+
+def _parse_int_header(headers: Mapping[str, str], name: str) -> Optional[int]:
+    val = headers.get(name)
+    if val is None:
+        return None
+    try:
+        return int(float(val))
+    except ValueError:
+        return None
+
+
 class TokenBucket:
-    """Queue-aware async token-bucket rate limiter for RPM control."""
+    """Optional fixed RPM ceiling (used only when LLM_RPM > 0)."""
 
     def __init__(self, rpm: int):
         self.rpm = max(1, rpm)
@@ -53,6 +91,90 @@ class TokenBucket:
                 self._next_allowed = now + self.interval
         if wait > 0:
             await asyncio.sleep(wait)
+
+
+@dataclass
+class _ModelQuotaState:
+    cooldown_until: float = 0.0
+    next_allowed: float = 0.0
+    pacing_interval: float = 0.0
+    consecutive_429: int = 0
+
+
+class AdaptiveModelPacer:
+    """Per-model AIMD + header-driven rate limiter.
+
+    Starts permissive (zero artificial delay). Only backs off when a 429 occurs
+    or response headers signal low remaining tokens/requests.
+    """
+
+    def __init__(self, min_token_headroom: int = 2200):
+        self.min_token_headroom = min_token_headroom
+        self._states: dict[str, _ModelQuotaState] = {}
+        self._lock = asyncio.Lock()
+
+    def _state(self, model: str) -> _ModelQuotaState:
+        if model not in self._states:
+            self._states[model] = _ModelQuotaState()
+        return self._states[model]
+
+    async def acquire(self, model: str, deadline: float, *, has_fallback: bool) -> bool:
+        """Wait for model readiness or return False to switch immediately to fallback."""
+        async with self._lock:
+            st = self._state(model)
+            now = time.monotonic()
+            target = max(now, st.cooldown_until, st.next_allowed)
+            wait = target - now
+            if has_fallback and wait > 1.5:
+                return False
+            if (now + wait) >= (deadline - 0.5):
+                raise BudgetExhaustedError(
+                    f"Projected wait ({wait:.1f}s) on {model} exceeds remaining global budget"
+                )
+            if st.pacing_interval > 0:
+                st.next_allowed = target + st.pacing_interval
+        if wait > 0:
+            await asyncio.sleep(wait)
+        return True
+
+    async def on_success(self, model: str, headers: Mapping[str, str]) -> None:
+        async with self._lock:
+            st = self._state(model)
+            st.consecutive_429 = 0
+            if st.pacing_interval > 0:
+                st.pacing_interval = max(0.0, st.pacing_interval - 0.5)
+
+            now = time.monotonic()
+            rem_req = _parse_int_header(headers, "x-ratelimit-remaining-requests")
+            rem_tok = _parse_int_header(headers, "x-ratelimit-remaining-tokens")
+            rst_req = parse_duration_seconds(headers.get("x-ratelimit-reset-requests"))
+            rst_tok = parse_duration_seconds(headers.get("x-ratelimit-reset-tokens"))
+
+            if rem_req is not None and rem_req <= 0 and rst_req is not None and rst_req > 0:
+                st.cooldown_until = max(st.cooldown_until, now + min(rst_req, 15.0))
+            if rem_tok is not None and rem_tok < self.min_token_headroom and rst_tok is not None and rst_tok > 0:
+                st.cooldown_until = max(st.cooldown_until, now + min(rst_tok, 15.0))
+
+    async def on_rate_limit(
+        self,
+        model: str,
+        retry_after: Optional[float],
+        headers: Mapping[str, str],
+    ) -> float:
+        async with self._lock:
+            st = self._state(model)
+            st.consecutive_429 += 1
+            st.pacing_interval = min(8.0, 1.0 if st.pacing_interval == 0.0 else st.pacing_interval * 2.0)
+
+            rst_tok = parse_duration_seconds(headers.get("x-ratelimit-reset-tokens"))
+            rst_req = parse_duration_seconds(headers.get("x-ratelimit-reset-requests"))
+            candidates = [x for x in (retry_after, rst_tok) if x is not None and x > 0]
+            if not candidates and rst_req is not None and 0 < rst_req <= 20.0:
+                candidates.append(rst_req)
+            base_wait = max(candidates) if candidates else (1.2 * (2 ** (st.consecutive_429 - 1)))
+            wait_s = min(20.0, base_wait + random.uniform(0.05, 0.25))
+            st.cooldown_until = max(st.cooldown_until, time.monotonic() + wait_s)
+            return wait_s
 
 
 def _extract_json(text: str) -> Optional[dict[str, Any]]:
@@ -80,13 +202,14 @@ def _extract_json(text: str) -> Optional[dict[str, Any]]:
 
 
 class LLMClient:
-    """Provider-agnostic LLM client with queue-aware rate limiting, 429 backoff, fallback, and caching."""
+    """Provider-agnostic LLM client with adaptive header-driven pacing, fallback, and caching."""
 
     def __init__(self, settings: Settings, client: Optional[httpx.AsyncClient] = None):
         self.settings = settings
         self._owns_client = client is None
         self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(settings.llm_timeout_s))
-        self._bucket = TokenBucket(settings.llm_rpm)
+        self._bucket = TokenBucket(settings.llm_rpm) if settings.llm_rpm > 0 else None
+        self._pacer = AdaptiveModelPacer()
         self._sem = asyncio.Semaphore(settings.llm_max_concurrency)
         self._cache: dict[str, LLMResult] = {}
 
@@ -136,7 +259,12 @@ class LLMClient:
                 if time.monotonic() >= deadline - 0.5:
                     raise BudgetExhaustedError(f"Global LLM deadline exceeded before {model}")
 
-                await self._bucket.acquire(deadline=deadline)
+                if self._bucket is not None:
+                    await self._bucket.acquire(deadline=deadline)
+
+                ready = await self._pacer.acquire(model, deadline, has_fallback=has_fallback)
+                if not ready:
+                    break
 
                 sleep_after: float = 0.0
                 switch_model = False
@@ -146,33 +274,33 @@ class LLMClient:
                         if remaining <= 0.5:
                             raise BudgetExhaustedError("Global LLM deadline exceeded inside semaphore")
                         total_calls += 1
-                        raw, pt, ct = await self._call_provider(model, system_prompt, user_prompt)
+                        raw, pt, ct, resp_headers = await self._call_provider(model, system_prompt, user_prompt)
                         total_prompt += pt
                         total_completion += ct
-                        parsed = _extract_json(raw)
-                        res = LLMResult(
-                            raw_text=raw,
-                            parsed=parsed,
-                            llm_calls=total_calls,
-                            prompt_tokens=total_prompt,
-                            completion_tokens=total_completion,
-                            model_used=model,
-                            cached=False,
-                        )
-                        if use_cache and parsed is not None:
-                            self._cache[cache_key] = res
-                        return res
+                    await self._pacer.on_success(model, resp_headers)
+                    parsed = _extract_json(raw)
+                    res = LLMResult(
+                        raw_text=raw,
+                        parsed=parsed,
+                        llm_calls=total_calls,
+                        prompt_tokens=total_prompt,
+                        completion_tokens=total_completion,
+                        model_used=model,
+                        cached=False,
+                    )
+                    if use_cache and parsed is not None:
+                        self._cache[cache_key] = res
+                    return res
                 except _RateLimitError as exc:
                     last_err = exc
-                    wait_s = exc.retry_after if exc.retry_after is not None else (1.5 * (2**attempt) + random.uniform(0.1, 0.4))
+                    wait_s = await self._pacer.on_rate_limit(model, exc.retry_after, exc.headers)
                     remaining = deadline - time.monotonic()
-                    if has_fallback and (attempt >= 1 or wait_s > min(8.0, remaining - 2.0)):
-                        # Try fallback model right away instead of burning budget waiting on primary
+                    if has_fallback and (attempt >= 1 or wait_s > min(4.0, remaining - 2.0)):
                         switch_model = True
-                    elif wait_s >= remaining - 1.0:
+                    elif wait_s >= remaining - 0.8:
                         raise BudgetExhaustedError(f"429 backoff ({wait_s:.1f}s) exceeds remaining budget") from exc
                     else:
-                        sleep_after = min(wait_s, 15.0)
+                        sleep_after = wait_s
                 except BudgetExhaustedError:
                     raise
                 except Exception as exc:
@@ -180,7 +308,7 @@ class LLMClient:
                     if has_fallback and attempt >= 1:
                         switch_model = True
                     elif attempt < max_attempts - 1:
-                        sleep_after = min(1.0 + random.uniform(0.1, 0.4), max(0.0, deadline - time.monotonic() - 1.0))
+                        sleep_after = min(0.8 + random.uniform(0.1, 0.3), max(0.0, deadline - time.monotonic() - 1.0))
 
                 # Sleep OUTSIDE semaphore so other concurrent threads are never blocked
                 if sleep_after > 0:
@@ -190,7 +318,9 @@ class LLMClient:
 
         raise RuntimeError(f"LLM call failed after retries/fallback: {last_err}")
 
-    async def _call_provider(self, model: str, system_prompt: str, user_prompt: str) -> tuple[str, int, int]:
+    async def _call_provider(
+        self, model: str, system_prompt: str, user_prompt: str
+    ) -> tuple[str, int, int, Mapping[str, str]]:
         provider = self.settings.llm_provider
         if provider == "gemini":
             return await self._call_gemini(model, system_prompt, user_prompt)
@@ -200,7 +330,9 @@ class LLMClient:
             return await self._call_ollama(model, system_prompt, user_prompt)
         raise ValueError(f"Unsupported LLM_PROVIDER: {provider}")
 
-    async def _call_gemini(self, model: str, system_prompt: str, user_prompt: str) -> tuple[str, int, int]:
+    async def _call_gemini(
+        self, model: str, system_prompt: str, user_prompt: str
+    ) -> tuple[str, int, int, Mapping[str, str]]:
         if not self.settings.llm_api_key:
             raise ValueError("LLM_API_KEY is not set for gemini provider")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -222,7 +354,7 @@ class LLMClient:
         )
         if resp.status_code == 429:
             ra = _parse_retry_after(resp.headers.get("retry-after"))
-            raise _RateLimitError("Gemini 429", ra)
+            raise _RateLimitError("Gemini 429", ra, resp.headers)
         if resp.status_code >= 500:
             raise RuntimeError(f"Gemini {resp.status_code}: {resp.text[:200]}")
         resp.raise_for_status()
@@ -235,11 +367,11 @@ class LLMClient:
         usage = data.get("usageMetadata", {})
         pt = int(usage.get("promptTokenCount", 0))
         ct = int(usage.get("candidatesTokenCount", 0))
-        return text, pt, ct
+        return text, pt, ct, resp.headers
 
     async def _call_openai_compat(
         self, provider: str, model: str, system_prompt: str, user_prompt: str
-    ) -> tuple[str, int, int]:
+    ) -> tuple[str, int, int, Mapping[str, str]]:
         if not self.settings.llm_api_key:
             raise ValueError(f"LLM_API_KEY is not set for {provider} provider")
         base_url = (
@@ -265,7 +397,7 @@ class LLMClient:
         resp = await self.client.post(base_url, headers=headers, json=body)
         if resp.status_code == 429:
             ra = _parse_retry_after(resp.headers.get("retry-after"))
-            raise _RateLimitError(f"{provider} 429", ra)
+            raise _RateLimitError(f"{provider} 429", ra, resp.headers)
         if resp.status_code >= 500:
             raise RuntimeError(f"{provider} {resp.status_code}: {resp.text[:200]}")
         resp.raise_for_status()
@@ -274,9 +406,11 @@ class LLMClient:
         usage = data.get("usage", {})
         pt = int(usage.get("prompt_tokens", 0))
         ct = int(usage.get("completion_tokens", 0))
-        return text, pt, ct
+        return text, pt, ct, resp.headers
 
-    async def _call_ollama(self, model: str, system_prompt: str, user_prompt: str) -> tuple[str, int, int]:
+    async def _call_ollama(
+        self, model: str, system_prompt: str, user_prompt: str
+    ) -> tuple[str, int, int, Mapping[str, str]]:
         base = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
         body = {
             "model": model,
@@ -294,19 +428,15 @@ class LLMClient:
         text = data.get("message", {}).get("content", "")
         pt = int(data.get("prompt_eval_count", 0))
         ct = int(data.get("eval_count", 0))
-        return text, pt, ct
+        return text, pt, ct, resp.headers
 
 
 class _RateLimitError(Exception):
-    def __init__(self, msg: str, retry_after: Optional[float]):
+    def __init__(self, msg: str, retry_after: Optional[float], headers: Mapping[str, str] | None = None):
         super().__init__(msg)
         self.retry_after = retry_after
+        self.headers = headers or {}
 
 
 def _parse_retry_after(val: Optional[str]) -> Optional[float]:
-    if not val:
-        return None
-    try:
-        return float(val)
-    except ValueError:
-        return None
+    return parse_duration_seconds(val)
