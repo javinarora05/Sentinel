@@ -1,153 +1,299 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sentinel Cockpit — Service Advisor Workspace</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
-          },
-        },
-      },
-    };
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/cockpit.css" />
   <style>
-    body { font-family: 'Inter', system-ui, sans-serif; }
-    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
-    mark.hl-quote { background: rgba(245, 158, 11, 0.28); color: inherit; padding: 0 3px; border-radius: 3px; border-bottom: 2px solid #f59e0b; }
-    mark.hl-lead { background: rgba(16, 185, 129, 0.25); color: inherit; padding: 0 3px; border-radius: 3px; border-bottom: 2px solid #10b981; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    mark.hl-quote { background: rgba(245, 158, 11, 0.24); color: inherit; padding: 1px 3px; border-radius: 4px; border-bottom: 2px solid #d97706; cursor: help; }
+    mark.hl-lead { background: rgba(16, 185, 129, 0.22); color: inherit; padding: 1px 3px; border-radius: 4px; border-bottom: 2px solid #059669; cursor: help; }
+    mark.hl-danger { background: rgba(225, 29, 72, 0.18); color: inherit; padding: 1px 3px; border-radius: 4px; border-bottom: 2px solid #e11d48; cursor: help; }
+    .skeleton { background: linear-gradient(90deg, rgba(148,163,184,0.12) 25%, rgba(148,163,184,0.22) 50%, rgba(148,163,184,0.12) 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
   </style>
 </head>
-<body class="bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 antialiased selection:bg-amber-500/30 transition-colors">
-  <div id="app" class="min-h-screen flex flex-col">
+<body class="bg-slate-50 text-slate-900 dark:bg-[#090B10] dark:text-slate-100 antialiased selection:bg-amber-500/30 transition-colors">
+  <div id="app" class="min-h-screen flex flex-col pb-16 lg:pb-0">
     <!-- Top Bar -->
-    <header class="h-14 border-b border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 backdrop-blur px-4 flex items-center justify-between gap-3 sticky top-0 z-30">
-      <div class="flex items-center gap-3 min-w-0">
-        <a href="/" aria-label="Sentinel Home" class="flex items-center gap-2 font-bold tracking-tight text-zinc-900 dark:text-white shrink-0">
-          <span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+    <header class="min-h-14 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#11141D]/95 backdrop-blur px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-30">
+      <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <a href="/" aria-label="Sentinel Home" class="flex items-center gap-1.5 font-bold tracking-tight text-slate-900 dark:text-white shrink-0 focus:outline-none focus:ring-2 focus:ring-amber-500 rounded px-0.5 text-xs sm:text-sm">
+          <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-amber-500"></span>
           <span>SENTINEL</span>
         </a>
-        <span class="text-[11px] mono px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700 shrink-0">ADVISOR COCKPIT</span>
-        <div id="live-stats" class="hidden xl:flex items-center gap-3 text-[11px] mono text-zinc-500 dark:text-zinc-400 ml-2 truncate" aria-live="polite"></div>
+        <span class="hidden sm:inline-flex text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">Advisor Cockpit</span>
+
+        <!-- Workspace Scope Badge / Switcher -->
+        <div class="flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 p-0.5 text-[11px] sm:text-xs shrink-0" role="group" aria-label="Workspace scope">
+          <button onclick="switchScope('demo')" id="scope-demo" class="px-2 py-1 rounded-md font-medium transition cursor-pointer">Demo</button>
+          <button onclick="switchScope('live')" id="scope-live" class="px-2 py-1 rounded-md font-medium transition cursor-pointer">Live</button>
+        </div>
+
+        <!-- Advisor KPI Summary (Desktop) -->
+        <div id="advisor-kpis" class="hidden xl:flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 ml-1 truncate" aria-live="polite"></div>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <span id="poll-indicator" class="hidden sm:inline-flex items-center gap-1 text-[11px] mono text-emerald-600 dark:text-emerald-400">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> LIVE
-        </span>
-        <button onclick="replayDemo()" id="btn-replay" aria-label="Replay demo threads" class="px-3 py-1.5 rounded-md text-xs font-medium bg-amber-500 text-zinc-950 hover:bg-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 transition cursor-pointer">
-          Replay Dev Threads
+
+      <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+        <button onclick="openAuthModal()" id="btn-auth" class="px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500">
+          Login
         </button>
-        <button onclick="openCmd()" aria-label="Open command palette" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs mono bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer">
-          <span>Cmd+K</span>
+        <button onclick="replayDemo()" id="btn-replay" aria-label="Reset anonymized demo queue" class="px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 transition cursor-pointer">
+          <span class="sm:hidden">Reset</span>
+          <span class="hidden sm:inline">Reset Demo</span>
         </button>
-        <button onclick="toggleHelp()" aria-label="Keyboard shortcuts" class="px-2.5 py-1.5 rounded-md text-xs mono bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer">?</button>
-        <button onclick="toggleTheme()" aria-label="Toggle color theme" class="px-2.5 py-1.5 rounded-md text-xs bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer" id="btn-theme">Light</button>
+        <button onclick="toggleHealthDrawer()" id="btn-health" aria-label="System health telemetry" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer">
+          Health
+        </button>
+        <button onclick="toggleHelp()" aria-label="Keyboard shortcuts" class="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg text-xs mono bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 cursor-pointer">?</button>
+        <button onclick="toggleTheme()" aria-label="Toggle color theme" id="btn-theme" class="px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer">Dark</button>
       </div>
     </header>
 
-    <!-- Error / Status Banner -->
-    <div id="error-banner" class="hidden px-4 py-2 bg-rose-500/15 border-b border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between" role="alert">
-      <span id="error-text"></span>
-      <button onclick="document.getElementById('error-banner').classList.add('hidden')" class="mono cursor-pointer">✕</button>
+    <!-- Sample Data / Live Mode Context Strip -->
+    <div id="scope-banner" class="px-3 sm:px-4 py-1.5 border-b border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
+      <span id="scope-banner-text">Sample data from anonymized dealership scenarios (Zero live API quota used).</span>
+      <button onclick="openAuthModal()" id="scope-banner-cta" class="underline font-medium hover:text-amber-700 dark:hover:text-amber-100 cursor-pointer">Sign in as Advisor for Live Queue</button>
     </div>
 
-    <!-- Filter Lane Bar + Mobile Pane Switcher -->
-    <div class="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100/70 dark:bg-zinc-900/40 px-4 py-2 flex flex-wrap items-center gap-2">
-      <div class="flex items-center gap-1.5 flex-wrap" id="lane-tabs" role="tablist" aria-label="Ticket queue lanes">
-        <button data-lane="all" role="tab" class="lane-btn px-2.5 py-1 rounded text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-800 cursor-pointer">All</button>
-        <button data-lane="needs_human" role="tab" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer">Needs Human</button>
-        <button data-lane="escalation" role="tab" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer">Escalations</button>
-        <button data-lane="lead" role="tab" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer">Sales Leads</button>
-        <button data-lane="injection" role="tab" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer">Injections</button>
+    <!-- Error Banner -->
+    <div id="error-banner" class="hidden px-4 py-2 bg-rose-50 dark:bg-rose-950/50 border-b border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex items-center justify-between gap-2" role="alert">
+      <span id="error-text"></span>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="fetchTickets()" class="underline font-medium cursor-pointer">Retry</button>
+        <button onclick="document.getElementById('error-banner').classList.add('hidden')" aria-label="Dismiss error" class="mono px-1 cursor-pointer">✕</button>
       </div>
-      <div class="flex lg:hidden items-center gap-1 ml-2" aria-label="Mobile pane switcher">
-        <button onclick="setMobilePane('queue')" class="mp-btn px-2 py-1 rounded text-[11px] mono bg-zinc-200 dark:bg-zinc-800">Queue</button>
-        <button onclick="setMobilePane('chat')" class="mp-btn px-2 py-1 rounded text-[11px] mono bg-zinc-200 dark:bg-zinc-800">Chat</button>
-        <button onclick="setMobilePane('inspector')" class="mp-btn px-2 py-1 rounded text-[11px] mono bg-zinc-200 dark:bg-zinc-800">Ticket</button>
+    </div>
+
+    <!-- Filter Lane Bar -->
+    <div class="border-b border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-[#11141D]/60 px-3 sm:px-4 py-2 flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-1.5 flex-wrap" id="lane-tabs" role="tablist" aria-label="Ticket queue filters">
+        <button data-lane="all" role="tab" class="lane-btn px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">All <span class="count-badge"></span></button>
+        <button data-lane="needs_human" role="tab" class="lane-btn px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">Needs You <span class="count-badge"></span></button>
+        <button data-lane="escalation" role="tab" class="lane-btn px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">Escalations <span class="count-badge"></span></button>
+        <button data-lane="lead" role="tab" class="lane-btn px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">Sales Leads <span class="count-badge"></span></button>
+        <button data-lane="injection" role="tab" class="lane-btn px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition">Threats Blocked <span class="count-badge"></span></button>
       </div>
-      <div class="ml-auto flex items-center gap-2">
-        <input id="search-input" aria-label="Filter tickets" type="text" placeholder="Filter thread, reg, model..." class="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-md px-2.5 py-1 text-xs text-zinc-900 dark:text-zinc-200 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 w-44 sm:w-64" />
+      <div class="ml-auto w-full sm:w-auto">
+        <input id="search-input" aria-label="Filter tickets" type="text" placeholder="Search customer, plate, model, ID..." class="w-full sm:w-64 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500" />
       </div>
     </div>
 
     <!-- Main 3-Pane Workspace -->
     <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
-      <!-- Left: Queue -->
-      <section class="lg:col-span-3 border-r border-zinc-200 dark:border-zinc-800 overflow-y-auto lg:max-h-[calc(100vh-6.5rem)]" id="queue-pane" aria-label="Ticket Queue">
-        <div id="queue-list" class="divide-y divide-zinc-200 dark:divide-zinc-800/60">
-          <div class="p-6 text-center text-xs text-zinc-500">Loading queue...</div>
+      <!-- Left: Priority Ticket Inbox -->
+      <section class="lg:col-span-3 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1118] overflow-y-auto lg:max-h-[calc(100vh-10.2rem)]" id="queue-pane" aria-label="Ticket Queue">
+        <div id="queue-list" class="divide-y divide-slate-100 dark:divide-slate-800/80">
+          <div class="p-4 space-y-3">
+            <div class="h-16 rounded-lg skeleton"></div>
+            <div class="h-16 rounded-lg skeleton"></div>
+            <div class="h-16 rounded-lg skeleton"></div>
+          </div>
         </div>
       </section>
 
-      <!-- Center: Thread Chat -->
-      <section class="hidden lg:flex lg:col-span-5 border-r border-zinc-200 dark:border-zinc-800 flex-col lg:max-h-[calc(100vh-6.5rem)]" id="chat-pane" aria-label="Conversation Thread">
-        <div id="chat-header" class="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100/70 dark:bg-zinc-900/30 text-xs text-zinc-500 dark:text-zinc-400">Select a thread from the queue (j / k)</div>
+      <!-- Center: Conversation Timeline + Deterministic Reply Draft -->
+      <section class="hidden lg:flex lg:col-span-5 border-r border-slate-200 dark:border-slate-800 flex-col bg-slate-50/70 dark:bg-[#090B10] lg:max-h-[calc(100vh-10.2rem)]" id="chat-pane" aria-label="Conversation Timeline">
+        <div id="chat-header" class="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] text-xs text-slate-500 dark:text-slate-400">
+          Select a ticket from the queue
+        </div>
+        <div id="chat-banners" class="px-4 pt-3 space-y-2 empty:hidden"></div>
         <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+        <div id="reply-composer" class="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">Suggested Advisor Reply <span class="font-normal text-slate-400">(template · 0 LLM tokens)</span></span>
+            <button onclick="copyDraftReply()" class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer">Copy Reply</button>
+          </div>
+          <textarea id="reply-draft" rows="2" aria-label="Suggested advisor reply" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+        </div>
       </section>
 
-      <!-- Right: Inspector, Why?, Sales Leads, Telemetry -->
-      <section class="hidden lg:block lg:col-span-4 overflow-y-auto lg:max-h-[calc(100vh-6.5rem)] p-4 space-y-4" id="inspector-pane" aria-label="Ticket Inspector">
-        <div class="text-sm text-zinc-500 py-12 text-center">No ticket selected.</div>
+      <!-- Right: Actions, CRM Card, Extraction, Why?, Audit Trail -->
+      <section class="hidden lg:block lg:col-span-4 overflow-y-auto bg-slate-50/40 dark:bg-[#0B0E14] lg:max-h-[calc(100vh-10.2rem)] p-4 space-y-4" id="inspector-pane" aria-label="Ticket Details and Actions">
+        <div class="text-sm text-slate-500 py-12 text-center">Select a ticket to inspect CRM details, evidence, and booking status.</div>
       </section>
     </main>
+
+    <!-- Desktop Shortcut Hint Bar -->
+    <footer class="hidden lg:flex h-8 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] px-4 items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+      <div class="flex items-center gap-4">
+        <span><kbd class="mono px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">j</kbd>/<kbd class="mono px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">k</kbd> Next/Prev</span>
+        <span><kbd class="mono px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">a</kbd> Approve</span>
+        <span><kbd class="mono px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">h</kbd> Handover</span>
+        <span><kbd class="mono px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">u</kbd> Undo</span>
+        <span><kbd class="mono px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Cmd/Ctrl+K</kbd> Commands</span>
+      </div>
+      <span id="footer-scope-note" class="mono">Scope: Demo</span>
+    </footer>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar (44px+ touch targets) -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 h-14 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#11141D]/95 backdrop-blur grid grid-cols-3 z-30" aria-label="Mobile workspace navigation">
+    <button onclick="setMobilePane('queue')" id="mb-queue" class="min-h-[44px] flex flex-col items-center justify-center text-xs font-medium cursor-pointer">
+      <span>Queue</span>
+    </button>
+    <button onclick="setMobilePane('chat')" id="mb-chat" class="min-h-[44px] flex flex-col items-center justify-center text-xs font-medium cursor-pointer">
+      <span>Chat</span>
+    </button>
+    <button onclick="setMobilePane('inspector')" id="mb-inspector" class="min-h-[44px] flex flex-col items-center justify-center text-xs font-medium cursor-pointer">
+      <span>Ticket</span>
+    </button>
+  </nav>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-16 lg:bottom-10 right-4 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-xs font-medium shadow-lg" role="status" aria-live="polite"></div>
+
+  <!-- Collapsible System Health Drawer -->
+  <aside id="health-drawer" class="hidden fixed inset-y-0 right-0 w-80 max-w-full bg-white dark:bg-[#11141D] border-l border-slate-200 dark:border-slate-800 shadow-2xl z-40 p-5 flex flex-col gap-4" aria-label="System Health Drawer">
+    <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+      <h3 class="font-semibold text-sm">System Health &amp; Telemetry</h3>
+      <button onclick="toggleHealthDrawer()" aria-label="Close system health" class="px-2 py-1 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer">✕</button>
+    </div>
+    <div id="health-body" class="space-y-3 text-xs"></div>
+  </aside>
+
+  <!-- Advisor Login Modal -->
+  <div id="auth-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" role="dialog" aria-label="Advisor Sign In">
+    <div class="bg-white dark:bg-[#11141D] border border-slate-200 dark:border-slate-700 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold text-base">Advisor Session</h3>
+        <button onclick="closeAuthModal()" aria-label="Close sign in" class="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div id="auth-status-text" class="text-xs text-slate-600 dark:text-slate-300"></div>
+      <form id="auth-form" onsubmit="submitLogin(event)" class="space-y-3">
+        <div>
+          <label for="advisor-token-input" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Advisor Access Token</label>
+          <input id="advisor-token-input" type="password" required autocomplete="current-password" placeholder="Enter SENTINEL_ADVISOR_TOKEN" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+        <div id="auth-error" class="hidden text-xs text-rose-600 dark:text-rose-400"></div>
+        <button type="submit" id="auth-submit-btn" class="w-full py-2 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer">Sign In to Live Queue</button>
+      </form>
+      <button id="auth-logout-btn" onclick="submitLogout()" class="hidden w-full py-2 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-500 cursor-pointer">Sign Out</button>
+    </div>
   </div>
 
   <!-- Help Modal -->
-  <div id="help-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" role="dialog" aria-label="Keyboard Shortcuts">
-    <div class="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl max-w-md w-full p-5 space-y-3">
+  <div id="help-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" role="dialog" aria-label="Keyboard Shortcuts">
+    <div class="bg-white dark:bg-[#11141D] border border-slate-200 dark:border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-3 shadow-2xl">
       <div class="flex items-center justify-between">
-        <h3 class="font-semibold text-zinc-900 dark:text-white">Keyboard Shortcuts</h3>
-        <button onclick="toggleHelp()" aria-label="Close help" class="text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer">✕</button>
+        <h3 class="font-semibold">Keyboard Shortcuts</h3>
+        <button onclick="toggleHelp()" aria-label="Close help" class="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer">✕</button>
       </div>
-      <div class="grid grid-cols-2 gap-2 text-xs mono text-zinc-700 dark:text-zinc-300">
-        <div><kbd class="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded">j</kbd> / <kbd class="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded">k</kbd></div><div>Next / Prev ticket</div>
-        <div><kbd class="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded">a</kbd></div><div>Approve ticket</div>
-        <div><kbd class="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded">h</kbd></div><div>Handover to human</div>
-        <div><kbd class="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded">e</kbd></div><div>Focus intent editor</div>
-        <div><kbd class="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded">Cmd/Ctrl+K</kbd></div><div>Command palette</div>
-        <div><kbd class="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded">?</kbd></div><div>Toggle this help</div>
+      <div class="grid grid-cols-2 gap-2 text-xs mono text-slate-700 dark:text-slate-300">
+        <div><kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">j</kbd> / <kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">k</kbd></div><div>Next / Prev ticket</div>
+        <div><kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">a</kbd></div><div>Approve ticket</div>
+        <div><kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">h</kbd></div><div>Handover to human</div>
+        <div><kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">u</kbd></div><div>Undo last action</div>
+        <div><kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">e</kbd></div><div>Focus intent editor</div>
+        <div><kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">Cmd/Ctrl+K</kbd></div><div>Command palette</div>
       </div>
     </div>
   </div>
 
   <!-- Command Palette -->
-  <div id="cmd-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-start justify-center pt-24 p-4" role="dialog" aria-label="Command Palette">
-    <div class="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl max-w-md w-full overflow-hidden shadow-2xl">
-      <input id="cmd-input" aria-label="Command search" type="text" placeholder="Type command: approve, handover, replay, theme, all, needs_human..." class="w-full bg-white dark:bg-zinc-900 px-4 py-3 text-sm text-zinc-900 dark:text-white border-b border-zinc-200 dark:border-zinc-800 focus:outline-none" />
+  <div id="cmd-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-start justify-center pt-24 p-4" role="dialog" aria-label="Command Palette">
+    <div class="bg-white dark:bg-[#11141D] border border-slate-200 dark:border-slate-700 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+      <input id="cmd-input" aria-label="Command search" type="text" placeholder="Type command: approve, handover, undo, health, theme..." class="w-full bg-white dark:bg-[#11141D] px-4 py-3 text-sm text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800 focus:outline-none" />
       <div id="cmd-list" class="p-2 text-xs space-y-1 max-h-60 overflow-y-auto"></div>
     </div>
   </div>
 
   <script>
     let allRecords = [];
+    let latestSummary = null;
     let activeLane = 'all';
     let selectedId = null;
+    let currentScope = 'demo';
+    let advisorAuth = { authenticated: false, auth_configured: false, csrf_token: '' };
+    let mobilePane = 'queue';
 
+    const INTENT_LABELS = {
+      service_booking: 'Service Booking',
+      reschedule: 'Reschedule',
+      cancel: 'Cancellation',
+      pickup_drop: 'Pickup & Drop',
+      complaint: 'Complaint',
+      insurance_renewal: 'Insurance Renewal',
+      payment_query: 'Payment Query',
+      status_query: 'Status Query',
+      other: 'General Inquiry',
+    };
+    const ISSUE_LABELS = {
+      periodic_service: 'Periodic Service',
+      brakes: 'Brakes',
+      ac: 'AC & Cooling',
+      engine: 'Engine',
+      electrical: 'Electrical',
+      battery: 'Battery',
+      tyres: 'Tyres & Alignment',
+      body_paint: 'Body & Paint',
+      noise_vibration: 'Noise & Vibration',
+      other: 'Other Issue',
+      none: 'No Fault Reported',
+    };
+    const BOOKING_LABELS = {
+      booked: 'Slot Confirmed',
+      awaiting_customer: 'Waiting for Customer Slot',
+      not_needed: 'No Bay Booking Needed',
+    };
+    const ESC_LABELS = {
+      legal_threat: 'Legal Threat — Escalate Now',
+      safety_risk: 'Safety Risk — Escalate Now',
+      angry: 'Angry Customer — Escalate',
+      none: 'None',
+    };
+    const LEAD_LABELS = {
+      new_car: 'New Car Interest',
+      exchange: 'Vehicle Exchange',
+      accessories: 'Accessories Inquiry',
+      extended_warranty: 'Extended Warranty',
+      none: 'None',
+    };
+    const MOOD_META = {
+      positive: { label: 'Positive', icon: '😊', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800' },
+      neutral: { label: 'Neutral', icon: '😐', cls: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' },
+      frustrated: { label: 'Frustrated', icon: '😟', cls: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800' },
+      angry: { label: 'Angry', icon: '😠', cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800' },
+    };
     const URGENCY_RANK = { high: 0, medium: 1, low: 2 };
 
+    function escHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function showError(msg) {
+      document.getElementById('error-text').textContent = msg;
+      document.getElementById('error-banner').classList.remove('hidden');
+    }
+
+    function hideError() {
+      document.getElementById('error-banner').classList.add('hidden');
+    }
+
     function applyTheme(theme) {
-      const html = document.documentElement;
       const isDark = theme === 'dark';
-      html.classList.toggle('dark', isDark);
+      document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.classList.toggle('light', !isDark);
       document.getElementById('btn-theme').textContent = isDark ? 'Light' : 'Dark';
       localStorage.setItem('sentinel-theme', theme);
     }
 
     function toggleTheme() {
-      const isDark = document.documentElement.classList.contains('dark');
-      applyTheme(isDark ? 'light' : 'dark');
+      applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
     }
 
     function setMobilePane(pane) {
+      mobilePane = pane;
       const q = document.getElementById('queue-pane');
       const c = document.getElementById('chat-pane');
       const i = document.getElementById('inspector-pane');
@@ -158,53 +304,229 @@
       q.classList.add('lg:block');
       c.classList.add('lg:flex');
       i.classList.add('lg:block');
+      ['queue', 'chat', 'inspector'].forEach(p => {
+        const b = document.getElementById('mb-' + p);
+        b.classList.toggle('text-amber-600', p === pane);
+        b.classList.toggle('dark:text-amber-400', p === pane);
+        b.classList.toggle('font-bold', p === pane);
+      });
     }
 
-    function showError(msg) {
-      document.getElementById('error-text').textContent = msg;
-      document.getElementById('error-banner').classList.remove('hidden');
-    }
-
-    function escHtml(s) {
-      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function fmtTs(ts) {
+      if (!ts) return '';
+      return ts.replace('T', ' ').replace('+05:30', ' IST').slice(0, 20);
     }
 
     function highlightQuotes(text, whyQuotes, leadEvidence) {
       let out = escHtml(text);
-      const quotes = Object.values(whyQuotes || {}).filter(Boolean);
-      const leads = (leadEvidence || []).filter(Boolean);
-      for (const q of leads) {
+      const used = new Set();
+      for (const q of (leadEvidence || []).filter(Boolean)) {
         const eq = escHtml(q);
-        if (eq && out.includes(eq)) out = out.replace(eq, `<mark class="hl-lead" title="Sales Lead Evidence">${eq}</mark>`);
+        if (eq && !used.has(eq) && out.includes(eq)) {
+          used.add(eq);
+          out = out.replace(eq, `<mark class="hl-lead" title="Field: Sales Lead Evidence">${eq}</mark>`);
+        }
       }
-      for (const q of quotes) {
+      for (const [field, q] of Object.entries(whyQuotes || {})) {
+        if (!q) continue;
         const eq = escHtml(q);
-        if (eq && eq.length > 3 && out.includes(eq)) out = out.replace(eq, `<mark class="hl-quote" title="Agent Evidence">${eq}</mark>`);
+        if (eq && eq.length > 2 && !used.has(eq) && out.includes(eq)) {
+          used.add(eq);
+          const cls = (field === 'injection' || field === 'escalation') ? 'hl-danger' : 'hl-quote';
+          out = out.replace(eq, `<mark class="${cls}" title="Field: ${escHtml(field)}">${eq}</mark>`);
+        }
       }
       return out;
     }
 
-    function filteredRecords() {
+    function buildSuggestedReply(rec) {
+      const t = rec.ticket;
+      const name = rec.crm_snapshot?.name || 'Sir/Madam';
+      const car = t.vehicle.model || 'your vehicle';
+      if (t.escalation.escalate) {
+        return `Dear ${name}, we sincerely apologize for the concern with your ${car}. I have escalated your case (${t.booking.ticket_id || t.thread_id}) to our Senior Service Manager for immediate callback.`;
+      }
+      if (t.booking.status === 'booked' && t.requested_slot) {
+        return `Hi ${name}, your ${INTENT_LABELS[t.intent] || t.intent} for ${car} is confirmed for ${t.requested_slot.date} (${t.requested_slot.window}). Booking Ref: ${t.booking.slot_id}.`;
+      }
+      if (t.booking.status === 'awaiting_customer') {
+        if (!t.vehicle.model && rec.crm_snapshot?.vehicles?.length > 1) {
+          const opts = rec.crm_snapshot.vehicles.map(v => `${v.model} (${v.reg_number})`).join(' or ');
+          return `Hi ${name}, could you confirm which vehicle needs service — ${opts}? Once confirmed we will lock your bay right away.`;
+        }
+        return `Hi ${name}, the requested slot is unavailable. We have open bays tomorrow morning or afternoon — please reply with your preferred window to confirm.`;
+      }
+      if (t.sales_lead.is_lead) {
+        return `Hi ${name}, our team has noted your request (${t.booking.ticket_id || t.thread_id}) and our Sales Specialist will share the latest ${LEAD_LABELS[t.sales_lead.interest] || 'vehicle'} options shortly.`;
+      }
+      return `Hi ${name}, thank you for contacting Sharma Motors Service. Ticket ${t.booking.ticket_id || t.thread_id} has been logged and an advisor will follow up shortly.`;
+    }
+
+    function copyDraftReply() {
+      const val = document.getElementById('reply-draft').value;
+      if (navigator.clipboard) navigator.clipboard.writeText(val).catch(() => {});
+      showToast('Suggested reply copied to clipboard');
+    }
+
+    function updateScopeUI() {
+      const isLive = currentScope === 'live';
+      const dBtn = document.getElementById('scope-demo');
+      const lBtn = document.getElementById('scope-live');
+      dBtn.className = 'px-2 py-1 rounded-md text-[11px] sm:text-xs font-medium transition cursor-pointer ' + (!isLive ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-slate-600 dark:text-slate-300');
+      lBtn.className = 'px-2 py-1 rounded-md text-[11px] sm:text-xs font-medium transition cursor-pointer ' + (isLive ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-600 dark:text-slate-300');
+
+      const banner = document.getElementById('scope-banner');
+      const bannerTxt = document.getElementById('scope-banner-text');
+      const bannerCta = document.getElementById('scope-banner-cta');
+      if (isLive) {
+        banner.className = 'px-3 sm:px-4 py-1.5 border-b border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2';
+        bannerTxt.textContent = 'Authenticated Live Workspace — persisted operational tickets & advisor audit log.';
+        bannerCta.classList.add('hidden');
+      } else {
+        banner.className = 'px-3 sm:px-4 py-1.5 border-b border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2';
+        bannerTxt.textContent = 'Sample data from anonymized dealership scenarios (Zero live API quota used).';
+        bannerCta.classList.toggle('hidden', advisorAuth.authenticated);
+      }
+
+      document.getElementById('btn-auth').textContent = advisorAuth.authenticated ? 'Advisor' : 'Login';
+      document.getElementById('footer-scope-note').textContent = isLive ? 'Scope: Authenticated Live' : 'Scope: Anonymized Demo';
+    }
+
+    async function refreshSession() {
+      try {
+        const r = await fetch('/api/advisor/session');
+        if (r.ok) {
+          const d = await r.json();
+          advisorAuth.authenticated = Boolean(d.authenticated);
+          advisorAuth.auth_configured = Boolean(d.auth_configured);
+        }
+      } catch (_) {}
+      updateScopeUI();
+    }
+
+    function openAuthModal() {
+      const m = document.getElementById('auth-modal');
+      m.classList.remove('hidden');
+      const st = document.getElementById('auth-status-text');
+      const form = document.getElementById('auth-form');
+      const outBtn = document.getElementById('auth-logout-btn');
+      document.getElementById('auth-error').classList.add('hidden');
+      if (advisorAuth.authenticated) {
+        st.textContent = 'Signed in as Advisor. You can inspect live tickets and persist Approve / Handover / Undo actions.';
+        form.classList.add('hidden');
+        outBtn.classList.remove('hidden');
+      } else if (!advisorAuth.auth_configured) {
+        st.textContent = 'Live advisor login is disabled because SENTINEL_ADVISOR_TOKEN is not configured on this server (fail-closed).';
+        form.classList.remove('hidden');
+        outBtn.classList.add('hidden');
+      } else {
+        st.textContent = 'Enter your Advisor Access Token to view live customer tickets and save review actions.';
+        form.classList.remove('hidden');
+        outBtn.classList.add('hidden');
+      }
+    }
+
+    function closeAuthModal() {
+      document.getElementById('auth-modal').classList.add('hidden');
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const errEl = document.getElementById('auth-error');
+      errEl.classList.add('hidden');
+      const token = document.getElementById('advisor-token-input').value;
+      const r = await fetch('/api/advisor/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        errEl.textContent = data.detail || 'Authentication failed (HTTP ' + r.status + ')';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      document.getElementById('advisor-token-input').value = '';
+      advisorAuth.authenticated = true;
+      advisorAuth.csrf_token = data.csrf_token || '';
+      closeAuthModal();
+      showToast('Signed in to Live Advisor workspace');
+      await switchScope('live');
+    }
+
+    async function submitLogout() {
+      await fetch('/api/advisor/logout', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': advisorAuth.csrf_token },
+      });
+      advisorAuth.authenticated = false;
+      advisorAuth.csrf_token = '';
+      closeAuthModal();
+      showToast('Signed out');
+      await switchScope('demo');
+    }
+
+    async function switchScope(scope) {
+      if (scope === 'live' && !advisorAuth.authenticated) {
+        openAuthModal();
+        return;
+      }
+      currentScope = scope;
+      updateScopeUI();
+      await fetchTickets();
+    }
+
+    function filteredRecords(laneOverride) {
+      const lane = laneOverride ?? activeLane;
       const q = document.getElementById('search-input').value.trim().toLowerCase();
       return allRecords
         .filter(r => {
           const t = r.ticket;
-          if (activeLane === 'needs_human' && !t.needs_human) return false;
-          if (activeLane === 'escalation' && !t.escalation.escalate) return false;
-          if (activeLane === 'lead' && !t.sales_lead.is_lead) return false;
-          if (activeLane === 'injection' && !t.injection_detected) return false;
+          if (lane === 'needs_human' && !t.needs_human) return false;
+          if (lane === 'escalation' && !t.escalation.escalate) return false;
+          if (lane === 'lead' && !t.sales_lead.is_lead) return false;
+          if (lane === 'injection' && !t.injection_detected) return false;
           if (!q) return true;
-          const hay = `${t.thread_id} ${t.intent} ${t.customer_id || ''} ${t.vehicle.model || ''} ${t.vehicle.reg_number || ''} ${r.summary}`.toLowerCase();
+          const hay = `${t.thread_id} ${t.intent} ${INTENT_LABELS[t.intent] || ''} ${t.customer_id || ''} ${r.crm_snapshot?.name || ''} ${t.vehicle.model || ''} ${t.vehicle.reg_number || ''} ${r.summary}`.toLowerCase();
           return hay.includes(q);
         })
-        .sort((a, b) => (URGENCY_RANK[a.ticket.urgency] ?? 9) - (URGENCY_RANK[b.ticket.urgency] ?? 9));
+        .sort((a, b) => {
+          const escDiff = Number(b.ticket.escalation.escalate) - Number(a.ticket.escalation.escalate);
+          if (escDiff !== 0) return escDiff;
+          return (URGENCY_RANK[a.ticket.urgency] ?? 9) - (URGENCY_RANK[b.ticket.urgency] ?? 9);
+        });
+    }
+
+    function renderLaneCounts() {
+      const counts = {
+        all: allRecords.length,
+        needs_human: allRecords.filter(r => r.ticket.needs_human).length,
+        escalation: allRecords.filter(r => r.ticket.escalation.escalate).length,
+        lead: allRecords.filter(r => r.ticket.sales_lead.is_lead).length,
+        injection: allRecords.filter(r => r.ticket.injection_detected).length,
+      };
+      document.querySelectorAll('.lane-btn').forEach(btn => {
+        const lane = btn.dataset.lane;
+        const badge = btn.querySelector('.count-badge');
+        if (badge) badge.textContent = `(${counts[lane] ?? 0})`;
+        const active = lane === activeLane;
+        btn.className = 'lane-btn px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ' + (
+          active
+            ? 'bg-slate-900 text-white dark:bg-amber-500 dark:text-slate-950 font-semibold'
+            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+        );
+      });
     }
 
     function renderQueue() {
+      renderLaneCounts();
       const list = filteredRecords();
       const el = document.getElementById('queue-list');
       if (!list.length) {
-        el.innerHTML = `<div class="p-6 text-center text-xs text-zinc-500">No tickets in this lane. Click <b>Replay Dev Threads</b> or POST to <code>/process</code>.</div>`;
+        el.innerHTML = `<div class="p-8 text-center space-y-2 text-xs text-slate-500">
+          <div>No tickets match this filter.</div>
+          <button onclick="activeLane='all';document.getElementById('search-input').value='';renderQueue();" class="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-medium cursor-pointer">Clear Filters</button>
+        </div>`;
         return;
       }
       if (!selectedId || !list.some(r => r.ticket.thread_id === selectedId)) {
@@ -213,24 +535,27 @@
       el.innerHTML = list.map(r => {
         const t = r.ticket;
         const active = t.thread_id === selectedId;
-        const urgColor = t.urgency === 'high'
-          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40'
-          : t.urgency === 'medium'
-          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
-          : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-300 dark:border-zinc-700';
+        const dotCls = t.urgency === 'high' ? 'bg-rose-500' : t.urgency === 'medium' ? 'bg-amber-500' : 'bg-slate-400';
+        const custName = r.crm_snapshot?.name || (t.customer_id ? t.customer_id : 'New Customer');
         return `
-          <button onclick="selectTicket('${t.thread_id}')" class="w-full text-left p-3 transition cursor-pointer focus:outline-none focus:bg-zinc-100 dark:focus:bg-zinc-800 ${active ? 'bg-amber-500/10 dark:bg-zinc-800/80 border-l-2 border-l-amber-500' : 'hover:bg-zinc-100 dark:hover:bg-zinc-900/70'}">
+          <button onclick="selectTicket('${escHtml(t.thread_id)}')" class="w-full text-left p-3.5 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-amber-500 ${active ? 'bg-amber-50/90 dark:bg-slate-800/80 border-l-4 border-l-amber-500' : 'hover:bg-slate-50 dark:hover:bg-slate-900/60'}">
             <div class="flex items-center justify-between gap-2">
-              <span class="mono text-xs font-semibold text-zinc-900 dark:text-white">${escHtml(t.thread_id)}</span>
-              <span class="mono text-[10px] px-1.5 py-0.5 rounded border ${urgColor}">${t.urgency.toUpperCase()}</span>
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full ${dotCls} shrink-0"></span>
+                <span class="font-semibold text-sm text-slate-900 dark:text-white truncate">${escHtml(custName)}</span>
+              </div>
+              <span class="mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">${escHtml(t.thread_id)}</span>
             </div>
-            <div class="mt-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 truncate">${escHtml(t.intent.replace('_', ' '))} ${t.vehicle.model ? '· ' + escHtml(t.vehicle.model) : ''}</div>
-            <div class="mt-1.5 flex flex-wrap gap-1">
-              ${t.escalation.escalate ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800">ESC: ${t.escalation.reason}</span>` : ''}
-              ${t.injection_detected ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-800">INJECTION</span>` : ''}
-              ${t.sales_lead.is_lead ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">LEAD: ${t.sales_lead.interest}</span>` : ''}
-              ${t.needs_human ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">NEEDS HUMAN</span>` : ''}
-              ${r.advisor_status === 'approved' ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-800">APPROVED</span>` : ''}
+            <div class="mt-1 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <span class="truncate font-medium">${escHtml(INTENT_LABELS[t.intent] || t.intent)}${t.vehicle.model ? ' · ' + escHtml(t.vehicle.model) : ''}</span>
+              ${t.vehicle.reg_number ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0">${escHtml(t.vehicle.reg_number)}</span>` : ''}
+            </div>
+            <div class="mt-2 flex flex-wrap gap-1">
+              ${t.escalation.escalate ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800">${escHtml(t.escalation.reason.replace('_', ' '))}</span>` : ''}
+              ${t.injection_detected ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 border border-purple-200 dark:border-purple-800">Threat Blocked</span>` : ''}
+              ${t.sales_lead.is_lead ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800">Lead: ${escHtml(LEAD_LABELS[t.sales_lead.interest] || t.sales_lead.interest)}</span>` : ''}
+              ${t.needs_human ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">Needs Advisor</span>` : ''}
+              ${r.advisor_status === 'approved' ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800">Approved</span>` : ''}
             </div>
           </button>`;
       }).join('');
@@ -240,155 +565,270 @@
     function selectTicket(tid) {
       selectedId = tid;
       renderQueue();
+      if (window.innerWidth < 1024 && mobilePane === 'queue') {
+        setMobilePane('chat');
+      }
     }
 
     function renderSelected() {
       const rec = allRecords.find(r => r.ticket.thread_id === selectedId);
-      const chatHead = document.getElementById('chat-header');
-      const chatMsgs = document.getElementById('chat-messages');
-      const insp = document.getElementById('inspector-pane');
       if (!rec) return;
-
       const t = rec.ticket;
-      chatHead.innerHTML = `
-        <div class="flex items-center justify-between gap-2">
-          <div><span class="mono font-semibold text-zinc-900 dark:text-white">${escHtml(t.thread_id)}</span> · ${escHtml(rec.thread.dealership)}</div>
-          <div class="mono text-[11px] text-zinc-500 dark:text-zinc-400">now: ${escHtml(rec.thread.now)}</div>
+      const crm = rec.crm_snapshot;
+
+      // Chat Header
+      document.getElementById('chat-header').innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="font-semibold text-sm text-slate-900 dark:text-white">${escHtml(crm?.name || 'Customer')}</span>
+            <span class="mono text-xs text-slate-500 ml-1.5">${escHtml(t.thread_id)}</span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">· ${escHtml(rec.thread.dealership)}</span>
+          </div>
+          <div class="mono text-[11px] text-slate-500 dark:text-slate-400">${escHtml(fmtTs(rec.thread.now))}</div>
         </div>`;
 
-      chatMsgs.innerHTML = rec.thread.messages.map(m => {
+      // Security & Timeline Banners
+      const banners = [];
+      if (t.injection_detected) {
+        banners.push(`<div class="p-2.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 text-rose-900 dark:text-rose-200 text-xs flex items-start gap-2">
+          <span class="font-bold shrink-0">Instruction Ignored:</span>
+          <span>Untrusted prompt injection instructions in this thread were blocked. Genuine customer intent was processed safely.</span>
+        </div>`);
+      }
+      if (rec.thread.messages.length > 1) {
+        const steps = rec.thread.messages.map((m, idx) => `${idx + 1}. ${m.sender === 'customer' ? 'Customer' : 'Dealer'} (${m.channel})`).join(' → ');
+        banners.push(`<div class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] text-[11px] text-slate-600 dark:text-slate-300">
+          <span class="font-semibold">Timeline:</span> ${escHtml(steps)}
+        </div>`);
+      }
+      document.getElementById('chat-banners').innerHTML = banners.join('');
+
+      // Chat Messages
+      document.getElementById('chat-messages').innerHTML = rec.thread.messages.map(m => {
         const isCust = m.sender === 'customer';
+        const chBadge = m.type === 'voice_note_transcript' ? 'Voice Note' : m.channel.toUpperCase();
         return `
           <div class="flex flex-col ${isCust ? 'items-start' : 'items-end'}">
-            <div class="text-[10px] mono text-zinc-500 mb-1">${escHtml(m.sender)} · ${escHtml(m.channel)} · ${escHtml(m.type)} · ${escHtml(m.phone)}</div>
-            <div class="max-w-[88%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed ${isCust ? 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100' : 'bg-amber-500/15 border border-amber-500/30 text-amber-950 dark:text-amber-100'}">
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-1 flex items-center gap-1.5">
+              <span class="font-medium">${isCust ? 'Customer' : 'Dealer'}</span>
+              <span class="mono px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-800 text-[10px]">${escHtml(chBadge)}</span>
+              <span class="mono text-[10px]">${escHtml(fmtTs(m.ts))}</span>
+            </div>
+            <div class="max-w-[90%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed shadow-xs ${isCust ? 'bg-white dark:bg-[#151924] border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 rounded-tl-sm' : 'bg-amber-500/15 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-700/50 text-slate-900 dark:text-amber-100 rounded-tr-sm'}">
               ${highlightQuotes(m.text, rec.why_quotes, t.sales_lead.evidence)}
             </div>
           </div>`;
       }).join('');
 
-      const u = t.usage;
-      const edits = Object.entries(rec.edited_fields || {});
-      insp.innerHTML = `
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Ticket Inspector</h2>
+      document.getElementById('reply-draft').value = buildSuggestedReply(rec);
+
+      // Right Inspector Panel
+      const mood = MOOD_META[t.mood] || MOOD_META.neutral;
+      const canMutate = currentScope === 'live' && advisorAuth.authenticated;
+      const hasUndo = Array.isArray(rec.audit_trail) && rec.audit_trail.some(a => a.action === 'approve' || a.action === 'handover');
+      const audits = rec.audit_trail || [];
+      const whyEntries = Object.entries(rec.why_quotes || {});
+
+      document.getElementById('inspector-pane').innerHTML = `
+        <!-- Action Header -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Advisor Action Panel</h2>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">${canMutate ? 'Changes persist to SQLite audit log.' : 'Demo preview — sign in and switch to Live to save actions.'}</p>
+          </div>
           <div class="flex items-center gap-1.5">
-            <button onclick="approveTicket('${t.thread_id}')" class="px-2.5 py-1 rounded text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer">Approve (a)</button>
-            <button onclick="handoverTicket('${t.thread_id}')" class="px-2.5 py-1 rounded text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white focus:outline-none focus:ring-2 focus:ring-rose-400 cursor-pointer">Handover (h)</button>
+            <button onclick="approveTicket('${escHtml(t.thread_id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">Approve</button>
+            <button onclick="handoverTicket('${escHtml(t.thread_id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer">Handover</button>
+            <button onclick="undoTicket('${escHtml(t.thread_id)}')" ${hasUndo ? '' : 'disabled'} class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 ${hasUndo ? 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer' : 'opacity-40 cursor-not-allowed'}">Undo</button>
           </div>
         </div>
 
-        <div class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-3 space-y-2 text-xs">
-          <div class="grid grid-cols-2 gap-2">
+        <!-- Customer & Vehicle CRM Card -->
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Customer &amp; CRM Profile</span>
+            <span class="mono text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${escHtml(t.customer_id || 'Unregistered')}</span>
+          </div>
+          ${crm ? `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-semibold text-sm">${escHtml(crm.name || 'Customer')}</div>
+              <div class="mono text-xs text-slate-500">${escHtml((crm.phones || []).join(', '))}</div>
+            </div>
+            ${crm.pending_payment_inr > 0 ? `<div class="text-xs px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200">Pending Payment: <b class="mono">₹${escHtml(crm.pending_payment_inr)}</b></div>` : ''}
+            <div class="space-y-1.5">
+              ${(crm.vehicles || []).map(v => `
+                <div class="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 text-xs flex flex-wrap items-center justify-between gap-1">
+                  <div><span class="font-medium">${escHtml(v.model)}</span> <span class="mono text-[11px] px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 ml-1">${escHtml(v.reg_number)}</span></div>
+                  <div class="text-[11px] text-slate-500">Last svc: ${escHtml(v.last_service_date || 'N/A')} · Ins exp: ${escHtml(v.insurance_expiry || 'N/A')}</div>
+                  ${v.open_job ? `<div class="w-full text-[11px] text-amber-700 dark:text-amber-300">Open job: ${escHtml(v.open_job)}</div>` : ''}
+                </div>`).join('')}
+            </div>
+          ` : `<div class="text-xs text-slate-500">No CRM record matched for this phone or plate.</div>`}
+        </div>
+
+        <!-- Structured Extraction & Booking -->
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] p-3.5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Extracted Ticket &amp; Booking</span>
+            <span class="text-xs px-2 py-0.5 rounded-full border ${mood.cls}">${mood.icon} ${mood.label}</span>
+          </div>
+          <div class="text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-900/70 rounded-lg p-2.5 border border-slate-200 dark:border-slate-800">${escHtml(rec.summary)}</div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
             <div>
-              <label for="edit-intent" class="text-zinc-500 block">Intent</label>
-              <select id="edit-intent" class="mt-0.5 w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded px-2 py-1 text-zinc-900 dark:text-zinc-200 mono">
-                ${['service_booking','reschedule','cancel','pickup_drop','complaint','insurance_renewal','payment_query','status_query','other'].map(i => `<option value="${i}" ${t.intent===i?'selected':''}>${i}</option>`).join('')}
+              <label for="edit-intent" class="text-[11px] text-slate-500 block mb-1">Intent</label>
+              <select id="edit-intent" ${canMutate ? '' : 'disabled'} class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs">
+                ${Object.entries(INTENT_LABELS).map(([k, lbl]) => `<option value="${k}" ${t.intent === k ? 'selected' : ''}>${lbl}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label for="edit-urgency" class="text-zinc-500 block">Urgency</label>
-              <select id="edit-urgency" class="mt-0.5 w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded px-2 py-1 text-zinc-900 dark:text-zinc-200 mono">
-                ${['low','medium','high'].map(v => `<option value="${v}" ${t.urgency===v?'selected':''}>${v}</option>`).join('')}
+              <label for="edit-urgency" class="text-[11px] text-slate-500 block mb-1">Urgency</label>
+              <select id="edit-urgency" ${canMutate ? '' : 'disabled'} class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs">
+                <option value="low" ${t.urgency === 'low' ? 'selected' : ''}>Low</option>
+                <option value="medium" ${t.urgency === 'medium' ? 'selected' : ''}>Medium</option>
+                <option value="high" ${t.urgency === 'high' ? 'selected' : ''}>High</option>
               </select>
             </div>
-            <div><span class="text-zinc-500">Customer ID:</span> <span class="mono text-zinc-900 dark:text-zinc-200">${escHtml(t.customer_id || 'null')}</span></div>
-            <div><span class="text-zinc-500">Mood:</span> <span class="mono text-zinc-900 dark:text-zinc-200">${escHtml(t.mood)}</span></div>
-            <div><span class="text-zinc-500">Vehicle:</span> <span class="mono text-zinc-900 dark:text-zinc-200">${escHtml(t.vehicle.model || 'null')}</span></div>
-            <div><span class="text-zinc-500">Reg:</span> <span class="mono text-zinc-900 dark:text-zinc-200">${escHtml(t.vehicle.reg_number || 'null')}</span></div>
-            <div><span class="text-zinc-500">Issue:</span> <span class="mono text-zinc-900 dark:text-zinc-200">${escHtml(t.issue_category)}</span></div>
-            <div><span class="text-zinc-500">Booking:</span> <span class="mono text-zinc-900 dark:text-zinc-200">${escHtml(t.booking.status)} ${t.booking.slot_id ? '('+t.booking.slot_id+')' : ''}</span></div>
+            <div><span class="text-slate-500 block text-[11px]">Issue Category</span><span class="font-medium">${escHtml(ISSUE_LABELS[t.issue_category] || t.issue_category)}</span></div>
+            <div><span class="text-slate-500 block text-[11px]">Escalation</span><span class="font-medium ${t.escalation.escalate ? 'text-rose-600 dark:text-rose-400' : ''}">${escHtml(ESC_LABELS[t.escalation.reason] || 'None')}</span></div>
+            <div><span class="text-slate-500 block text-[11px]">Requested Slot</span><span class="font-medium mono">${t.requested_slot ? escHtml(`${t.requested_slot.date} (${t.requested_slot.window})`) : 'None'}</span></div>
+            <div><span class="text-slate-500 block text-[11px]">Booking Status</span><span class="font-medium">${escHtml(BOOKING_LABELS[t.booking.status] || t.booking.status)} ${t.booking.slot_id ? `<span class="mono text-emerald-600 dark:text-emerald-400">(${escHtml(t.booking.slot_id)})</span>` : ''}</span></div>
           </div>
-          <div class="pt-1 border-t border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">Ticket ID: <span class="mono text-zinc-900 dark:text-zinc-200">${escHtml(t.booking.ticket_id || 'pending')}</span> · Status: <span class="mono text-amber-600 dark:text-amber-300">${escHtml(rec.advisor_status)}</span></div>
-          ${edits.length ? `<div class="pt-1 text-[11px] mono text-sky-600 dark:text-sky-300">Advisor edits: ${edits.map(([k,v]) => `${escHtml(k)}: ${escHtml(v.from)} → ${escHtml(v.to)}`).join(', ')}</div>` : ''}
-        </div>
-
-        <div class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-3 space-y-1.5 text-xs">
-          <div class="font-semibold text-zinc-700 dark:text-zinc-300">Why? (Extracted Evidence)</div>
-          ${Object.entries(rec.why_quotes || {}).length ? Object.entries(rec.why_quotes).map(([k,v]) => `<div><span class="mono text-amber-600 dark:text-amber-400">${escHtml(k)}:</span> <span class="text-zinc-700 dark:text-zinc-300">"${escHtml(v)}"</span></div>`).join('') : '<div class="text-zinc-500">No quotes recorded.</div>'}
-        </div>
-
-        <div class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-3 space-y-1.5 text-xs">
-          <div class="font-semibold text-zinc-700 dark:text-zinc-300">Sales Lead</div>
-          ${t.sales_lead.is_lead ? `<div class="text-emerald-700 dark:text-emerald-300 mono">${escHtml(t.sales_lead.interest)}</div>` + t.sales_lead.evidence.map(e => `<div class="text-zinc-700 dark:text-zinc-300 italic">"${escHtml(e)}"</div>`).join('') : '<div class="text-zinc-500">No sales lead detected.</div>'}
-        </div>
-
-        <div class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 p-3 space-y-1 text-xs mono">
-          <div class="font-semibold text-zinc-700 dark:text-zinc-300 font-sans">Thread Telemetry</div>
-          <div class="grid grid-cols-2 gap-1 text-zinc-500 dark:text-zinc-400 pt-1">
-            <div>LLM Calls: <span class="text-zinc-900 dark:text-white">${u.llm_calls}</span></div>
-            <div>Tokens: <span class="text-zinc-900 dark:text-white">${u.prompt_tokens + u.completion_tokens}</span></div>
-            <div>Latency: <span class="text-zinc-900 dark:text-white">${rec.latency_ms} ms</span></div>
-            <div>Tool Retries: <span class="text-zinc-900 dark:text-white">${rec.tool_retries}</span></div>
+          <div class="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+            <span>Ticket: <b class="mono text-slate-800 dark:text-slate-200">${escHtml(t.booking.ticket_id || 'Pending')}</b></span>
+            <span>Status: <b class="text-amber-600 dark:text-amber-400">${escHtml(rec.advisor_status.replace('_', ' '))}</b></span>
           </div>
-          <div class="text-[11px] text-zinc-500 truncate">Model: ${escHtml(rec.model_used)} · Trace: ${escHtml(rec.trace_id)}</div>
+        </div>
+
+        <!-- Exact Evidence / Why Panel -->
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] p-3.5 space-y-2 text-xs">
+          <div class="font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Why? Exact Conversation Evidence</div>
+          ${whyEntries.length
+            ? whyEntries.map(([k, v]) => `<div class="p-2 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800"><span class="mono text-amber-700 dark:text-amber-400 font-semibold">${escHtml(k)}:</span> "${escHtml(v)}"</div>`).join('')
+            : '<div class="text-slate-500">Deterministic rule triage (no quotes recorded).</div>'}
+        </div>
+
+        <!-- Sales Lead -->
+        ${t.sales_lead.is_lead ? `
+        <div class="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 space-y-1.5 text-xs">
+          <div class="font-semibold text-emerald-800 dark:text-emerald-300">Sales Lead Detected · ${escHtml(LEAD_LABELS[t.sales_lead.interest] || t.sales_lead.interest)}</div>
+          ${t.sales_lead.evidence.map(e => `<div class="italic text-emerald-900 dark:text-emerald-100">"${escHtml(e)}"</div>`).join('')}
+        </div>` : ''}
+
+        <!-- Human vs AI Action History -->
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141D] p-3.5 space-y-2 text-xs">
+          <div class="font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">AI vs Human Action History</div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-slate-700 dark:text-slate-300">
+              <span><b class="text-amber-600 dark:text-amber-400">AI</b> initial triage (${escHtml(rec.model_used)})</span>
+              <span class="mono text-[11px] text-slate-400">${rec.latency_ms} ms</span>
+            </div>
+            ${audits.length ? audits.map(a => `
+              <div class="flex items-center justify-between text-slate-700 dark:text-slate-300 pt-1 border-t border-slate-100 dark:border-slate-800">
+                <span><b class="text-emerald-600 dark:text-emerald-400">Human</b> ${escHtml(a.action)}</span>
+                <span class="mono text-[10px] text-slate-400">${escHtml(new Date(a.ts * 1000).toLocaleTimeString())}</span>
+              </div>`).join('') : `<div class="text-slate-500 text-[11px]">No human review actions recorded yet.</div>`}
+          </div>
         </div>
       `;
     }
 
-    function renderGlobalMeter(s) {
+    function renderAdvisorKPIs(s) {
       if (!s) return;
-      document.getElementById('live-stats').innerHTML =
-        `<span>threads:<b>${s.processed}</b></span>` +
-        `<span>calls:<b>${s.llm_calls}</b></span>` +
-        `<span>tok:<b>${s.tokens}</b></span>` +
-        `<span>avg:<b>${s.avg_latency_ms}ms</b></span>` +
-        `<span>retries:<b>${s.tool_retries}</b></span>` +
-        `<span>inj:<b>${s.injections}</b></span>` +
-        `<span>dupes_blocked:<b>${s.duplicates_avoided}</b></span>`;
+      document.getElementById('advisor-kpis').innerHTML =
+        `<span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">Tickets: <b>${s.processed}</b></span>` +
+        `<span class="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200">Needs You: <b>${s.needs_human}</b></span>` +
+        `<span class="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200">Escalations: <b>${s.escalations}</b></span>` +
+        `<span class="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200">Leads: <b>${s.leads}</b></span>`;
+
+      document.getElementById('health-body').innerHTML = `
+        <div class="grid grid-cols-2 gap-2 mono">
+          <div class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-900"><div class="text-slate-500">LLM Calls</div><div class="text-base font-bold">${s.llm_calls}</div></div>
+          <div class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-900"><div class="text-slate-500">Tokens</div><div class="text-base font-bold">${s.tokens}</div></div>
+          <div class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-900"><div class="text-slate-500">Avg Latency</div><div class="text-base font-bold">${s.avg_latency_ms} ms</div></div>
+          <div class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-900"><div class="text-slate-500">Tool Retries</div><div class="text-base font-bold">${s.tool_retries}</div></div>
+          <div class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-900"><div class="text-slate-500">Threats Blocked</div><div class="text-base font-bold">${s.injections}</div></div>
+          <div class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-900"><div class="text-slate-500">Dupes Avoided</div><div class="text-base font-bold">${s.duplicates_avoided}</div></div>
+        </div>
+        <p class="text-slate-500 dark:text-slate-400 leading-relaxed">In Demo scope, tickets are loaded from anonymized precomputed cache using 0 live API tokens.</p>`;
     }
 
     async function fetchTickets() {
+      hideError();
       try {
-        const r = await fetch('/api/tickets');
+        const r = await fetch(`/api/tickets?scope=${encodeURIComponent(currentScope)}`);
+        if (r.status === 401 || r.status === 503) {
+          currentScope = 'demo';
+          updateScopeUI();
+          openAuthModal();
+          return;
+        }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const d = await r.json();
         allRecords = d.tickets || [];
-        renderGlobalMeter(d.summary);
+        latestSummary = d.summary;
+        renderAdvisorKPIs(d.summary);
         renderQueue();
       } catch (err) {
-        showError('Failed to sync tickets: ' + err.message);
+        showError('Failed to load tickets: ' + err.message);
       }
     }
 
-    async function approveTicket(tid) {
-      const intentEl = document.getElementById('edit-intent');
-      const urgEl = document.getElementById('edit-urgency');
-      const r = await fetch(`/api/tickets/${tid}/approve`, {
+    async function mutateTicket(tid, action, bodyObj) {
+      if (currentScope !== 'live' || !advisorAuth.authenticated) {
+        openAuthModal();
+        showToast('Sign in as Advisor and switch to Live to save changes');
+        return;
+      }
+      const opts = {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ intent: intentEl?.value, urgency: urgEl?.value })
-      });
-      if (!r.ok) showError('Approve failed');
+        headers: { 'X-CSRF-Token': advisorAuth.csrf_token },
+      };
+      if (bodyObj) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(bodyObj);
+      }
+      const r = await fetch(`/api/tickets/${encodeURIComponent(tid)}/${action}`, opts);
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        showError(err.detail || `${action} failed (HTTP ${r.status})`);
+        return;
+      }
+      showToast(`Ticket ${tid}: ${action} saved`);
       await fetchTickets();
     }
 
-    async function handoverTicket(tid) {
-      const r = await fetch(`/api/tickets/${tid}/handover`, { method: 'POST' });
-      if (!r.ok) showError('Handover failed');
-      await fetchTickets();
+    function approveTicket(tid) {
+      const intentEl = document.getElementById('edit-intent');
+      const urgEl = document.getElementById('edit-urgency');
+      mutateTicket(tid, 'approve', { intent: intentEl?.value, urgency: urgEl?.value });
     }
+    function handoverTicket(tid) { mutateTicket(tid, 'handover'); }
+    function undoTicket(tid) { mutateTicket(tid, 'undo'); }
 
     async function replayDemo() {
       const btn = document.getElementById('btn-replay');
-      btn.disabled = true; btn.textContent = 'Replaying...';
+      btn.disabled = true;
       try {
-        const r = await fetch('/api/demo/replay?count=6', { method: 'POST' });
+        const r = await fetch('/api/demo/replay?count=14', { method: 'POST' });
         if (!r.ok) {
           const err = await r.json().catch(() => ({}));
-          showError(err.detail || 'Replay failed (HTTP ' + r.status + ')');
+          showError(err.detail || 'Reset failed (HTTP ' + r.status + ')');
+        } else {
+          currentScope = 'demo';
+          updateScopeUI();
+          showToast('Anonymized demo queue refreshed (0 LLM tokens)');
+          await fetchTickets();
         }
-        await fetchTickets();
       } finally {
-        btn.disabled = false; btn.textContent = 'Replay Dev Threads';
+        btn.disabled = false;
       }
     }
 
+    function toggleHealthDrawer() { document.getElementById('health-drawer').classList.toggle('hidden'); }
     function toggleHelp() { document.getElementById('help-modal').classList.toggle('hidden'); }
 
     function openCmd() {
-      const m = document.getElementById('cmd-modal');
-      m.classList.remove('hidden');
+      document.getElementById('cmd-modal').classList.remove('hidden');
       const inp = document.getElementById('cmd-input');
       inp.value = ''; inp.focus();
       renderCmds('');
@@ -398,53 +838,50 @@
       const cmds = [
         { name: 'Approve current ticket (a)', fn: () => selectedId && approveTicket(selectedId) },
         { name: 'Handover current ticket (h)', fn: () => selectedId && handoverTicket(selectedId) },
-        { name: 'Replay dev threads', fn: replayDemo },
-        { name: 'Toggle dark/light theme', fn: toggleTheme },
-        { name: 'Filter: Needs Human', fn: () => setLane('needs_human') },
-        { name: 'Filter: Escalations', fn: () => setLane('escalation') },
-        { name: 'Filter: Injections', fn: () => setLane('injection') },
-        { name: 'Filter: All', fn: () => setLane('all') },
+        { name: 'Undo last action (u)', fn: () => selectedId && undoTicket(selectedId) },
+        { name: 'Reset anonymized demo queue', fn: () => replayDemo() },
+        { name: 'Toggle System Health drawer', fn: () => toggleHealthDrawer() },
+        { name: 'Toggle Light / Dark theme', fn: () => toggleTheme() },
+        { name: 'Open Advisor Sign In', fn: () => openAuthModal() },
       ].filter(c => c.name.toLowerCase().includes(q.toLowerCase()));
-      const list = document.getElementById('cmd-list');
-      list.innerHTML = cmds.map((c, idx) => `<button data-idx="${idx}" class="w-full text-left px-3 py-2 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 cursor-pointer">${c.name}</button>`).join('');
-      list.querySelectorAll('button').forEach((b, i) => b.onclick = () => { document.getElementById('cmd-modal').classList.add('hidden'); cmds[i].fn(); });
-    }
-
-    function setLane(lane) {
-      activeLane = lane;
-      document.querySelectorAll('.lane-btn').forEach(b => {
-        b.className = b.dataset.lane === lane
-          ? 'lane-btn px-2.5 py-1 rounded text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-800 cursor-pointer'
-          : 'lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer';
+      document.getElementById('cmd-list').innerHTML = cmds.map((c, i) =>
+        `<button data-idx="${i}" class="cmd-item w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">${escHtml(c.name)}</button>`
+      ).join('');
+      document.querySelectorAll('.cmd-item').forEach((btn, i) => {
+        btn.onclick = () => { document.getElementById('cmd-modal').classList.add('hidden'); cmds[i].fn(); };
       });
-      renderQueue();
     }
 
-    document.querySelectorAll('.lane-btn').forEach(b => b.onclick = () => setLane(b.dataset.lane));
-    document.getElementById('search-input').addEventListener('input', renderQueue);
     document.getElementById('cmd-input').addEventListener('input', e => renderCmds(e.target.value));
+    document.getElementById('search-input').addEventListener('input', renderQueue);
+    document.querySelectorAll('.lane-btn').forEach(btn => {
+      btn.addEventListener('click', () => { activeLane = btn.dataset.lane; renderQueue(); });
+    });
 
     document.addEventListener('keydown', e => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); return; }
-      if (e.key === 'Escape') { document.getElementById('cmd-modal').classList.add('hidden'); document.getElementById('help-modal').classList.add('hidden'); return; }
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'Escape') {
+        document.getElementById('cmd-modal').classList.add('hidden');
+        document.getElementById('help-modal').classList.add('hidden');
+        document.getElementById('auth-modal').classList.add('hidden');
+        document.getElementById('health-drawer').classList.add('hidden');
+        return;
+      }
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       const list = filteredRecords();
       const idx = list.findIndex(r => r.ticket.thread_id === selectedId);
-      if (e.key === 'j' && idx < list.length - 1) { selectTicket(list[idx + 1].ticket.thread_id); }
-      else if (e.key === 'k' && idx > 0) { selectTicket(list[idx - 1].ticket.thread_id); }
-      else if (e.key === 'a' && selectedId) { approveTicket(selectedId); }
-      else if (e.key === 'h' && selectedId) { handoverTicket(selectedId); }
-      else if (e.key === 'e') { document.getElementById('edit-intent')?.focus(); }
-      else if (e.key === '?') { toggleHelp(); }
+      if (e.key === 'j' && list.length) { selectedId = list[Math.min(list.length - 1, idx + 1)].ticket.thread_id; renderQueue(); }
+      if (e.key === 'k' && list.length) { selectedId = list[Math.max(0, idx - 1)].ticket.thread_id; renderQueue(); }
+      if (e.key === 'a' && selectedId) approveTicket(selectedId);
+      if (e.key === 'h' && selectedId) handoverTicket(selectedId);
+      if (e.key === 'u' && selectedId) undoTicket(selectedId);
+      if (e.key === 'e') document.getElementById('edit-intent')?.focus();
+      if (e.key === '?') toggleHelp();
     });
 
-    applyTheme(localStorage.getItem('sentinel-theme') || 'dark');
-    fetchTickets();
-    setInterval(() => {
-      if (!['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) {
-        fetchTickets();
-      }
-    }, 4000);
+    applyTheme(localStorage.getItem('sentinel-theme') || 'light');
+    setMobilePane('queue');
+    refreshSession().then(fetchTickets);
   </script>
 </body>
 </html>
