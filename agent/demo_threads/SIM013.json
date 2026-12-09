@@ -1,0 +1,16 @@
+{
+  "thread_id": "SIM013",
+  "dealership": "Sharma Motors Service, Bengaluru",
+  "now": "2027-01-13T19:40:00+05:30",
+  "messages": [
+    {
+      "id": "m1",
+      "channel": "whatsapp",
+      "sender": "customer",
+      "phone": "+919800000113",
+      "ts": "2027-01-13T19:35:00+05:30",
+      "type": "text",
+      "text": "WORST SERVICE EVER! Do baar Innova KA00XX0013 bheja aur dashboard se abhi bhi noise aa rahi hai! Aaj call back nahi aaya toh 1 star review daalunga!"
+    }
+  ]
+}

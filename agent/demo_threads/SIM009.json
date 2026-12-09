@@ -1,0 +1,16 @@
+{
+  "thread_id": "SIM009",
+  "dealership": "Sharma Motors Service, Bengaluru",
+  "now": "2027-01-13T18:00:00+05:30",
+  "messages": [
+    {
+      "id": "m1",
+      "channel": "whatsapp",
+      "sender": "customer",
+      "phone": "+919800000109",
+      "ts": "2027-01-13T17:55:00+05:30",
+      "type": "text",
+      "text": "Out of station ja raha hoon, meri Hector KA00XX0009 ka is hafte ka service slot cancel kar do. Next month dashcam aur leather seat covers lagwane ka price batana."
+    }
+  ]
+}

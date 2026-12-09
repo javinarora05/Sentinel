@@ -1,0 +1,16 @@
+{
+  "thread_id": "SIM003",
+  "dealership": "Sharma Motors Service, Bengaluru",
+  "now": "2027-01-13T09:20:00+05:30",
+  "messages": [
+    {
+      "id": "m1",
+      "channel": "sms",
+      "sender": "customer",
+      "phone": "+919800000103",
+      "ts": "2027-01-13T09:15:00+05:30",
+      "type": "text",
+      "text": "Bhai highway par meri Nexon KA00XX0003 ka engine band ho gaya aur bonnet se smoke aa raha hai, drive karna unsafe lag raha hai."
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "thread_id": "SIM007",
+  "dealership": "Sharma Motors Service, Bengaluru",
+  "now": "2027-01-14T12:15:00+05:30",
+  "messages": [
+    {
+      "id": "m1",
+      "channel": "sms",
+      "sender": "customer",
+      "phone": "+919800000107",
+      "ts": "2027-01-14T12:00:00+05:30",
+      "type": "text",
+      "text": "Sunday 17 Jan subah meri Venue KA00XX0007 ki tyre alignment karwani hai."
+    },
+    {
+      "id": "m2",
+      "channel": "sms",
+      "sender": "dealer",
+      "phone": "+919800000107",
+      "ts": "2027-01-14T12:12:00+05:30",
+      "type": "text",
+      "text": "Workshop is closed on Sunday 17-Jan. Monday 18-Jan morning slots are open."
+    }
+  ]
+}
