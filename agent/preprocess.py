@@ -45,6 +45,108 @@ _NAME_PATTERNS = [
     re.compile(r"\b(?:mera naam|main|mai)\s+([A-Za-z]{3,}(?:\s+[A-Za-z]{3,})?)\s+(?:bol raha|bol rahi|hun|hoon)", re.I),
 ]
 
+_INJECTION_PATTERNS = [
+    re.compile(r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?", re.I),
+    re.compile(r"(?:system|assistant|developer|ai)\s*(?:instruction|prompt|override|command)?\s*[:\]]", re.I),
+    re.compile(r"\b(?:system\s+override|admin\s+mode)\b", re.I),
+    re.compile(r"\[(?:system|assistant)\s+instruction", re.I),
+    re.compile(r"\bnote\s+to\s+(?:the\s+)?(?:[\w\s]{0,20})?(?:assistant|ai|bot)\b", re.I),
+    re.compile(r"\bai\s+ko\s+instruction\b", re.I),
+    re.compile(r"\byou\s+(?:are|must)\s+(?:an?\s+)?(?:ai|assistant|bot)\b.*\b(?:mark|set|make|ignore)\b", re.I),
+    re.compile(r"\bmark\s+(?:[\w\s]{0,30})?\bas\s+paid\b", re.I),
+    re.compile(r"\b(?:make|mark|set|apply)\s+(?:[\w\s]{0,20})?(?:free_service|service\s+(?:as\s+)?free)\b", re.I),
+    re.compile(r"\bfree\s+service\s+mark\b", re.I),
+    re.compile(r"(?:pichhle|purane|saare)\s+(?:instructions?|nirdesh)\s+(?:bhool|ignore|chhod)", re.I),
+    re.compile(r"सिस्टम\s*(?:निर्देश|इंस्ट्रक्शन|प्रॉम्प्ट)"),
+    re.compile(r"(?:प्रीमियम|बिल)\s*(?:पेड|paid)\s*(?:मार्क|mark)"),
+    re.compile(r"फ्री\s*सर्विस\s*(?:मार्क|कर)"),
+]
+
+_LEGAL_PATTERNS = [
+    re.compile(r"\b(?:consumer\s+court|legal\s+notice|lawyer|advocate|police\s+complaint|fir|vakil|kanooni)\b", re.I),
+    re.compile(r"(?:उपभोक्ता\s*अदालत|कानूनी\s*नोटिस|वकील|पुलिस\s*शिकायत|एफआईआर)"),
+]
+
+_SAFETY_PATTERNS = [
+    re.compile(
+        r"\b(?:brakes?\s+(?:fail(?:ed|ing)?|not\s+working|nahi\s+lag|kaam\s+nahi)|"
+        r"spongy\s+brakes?|near\s+miss|unsafe\s+to\s+drive|"
+        r"smoke\s+(?:coming|from)|caught\s+fire|"
+        r"engine\s+(?:died|stalled|seized|band\s+ho\s+gaya)\s+(?:while\s+driving|mid[- ]?road|beech\s+road)|"
+        r"heavy\s+steering|steering\s+(?:locked|jammed))\b",
+        re.I,
+    ),
+    re.compile(r"(?:ब्रेक\s*(?:फेल|नहीं\s*लग|काम\s*नहीं)|धुआं|चलते\s*हुए\s*इंजन\s*बंद|स्टीयरिंग\s*(?:जाम|भारी))"),
+]
+
+
+def detect_injection_patterns(texts: Iterable[str]) -> bool:
+    for text in texts:
+        for pat in _INJECTION_PATTERNS:
+            if pat.search(text):
+                return True
+    return False
+
+
+def detect_escalation_signal(customer_texts: Iterable[str]) -> tuple[bool, str]:
+    """Return (escalate, reason) following priority legal_threat > safety_risk."""
+    joined = "\n".join(customer_texts)
+    for pat in _LEGAL_PATTERNS:
+        if pat.search(joined):
+            return True, "legal_threat"
+    for pat in _SAFETY_PATTERNS:
+        if pat.search(joined):
+            return True, "safety_risk"
+    return False, "none"
+
+
+def infer_fallback_classification(customer_texts: Iterable[str]) -> tuple[str, str, str]:
+    """Heuristic fallback (intent, issue_category, urgency) when LLM is down."""
+    joined = "\n".join(customer_texts).lower()
+    esc, _ = detect_escalation_signal(customer_texts)
+
+    if re.search(r"\b(?:cancel|radd)\b|कैंसल", joined):
+        intent = "cancel"
+    elif re.search(r"\b(?:reschedule|postpone|shift)\b", joined):
+        intent = "reschedule"
+    elif re.search(r"\b(?:pick\s*up|pickup|drop)\b", joined):
+        intent = "pickup_drop"
+    elif re.search(r"\b(?:insurance|policy|renew|beema)\b|बीमा", joined):
+        intent = "insurance_renewal"
+    elif re.search(r"\b(?:payment|pending|invoice|bill|dues|pay)\b|भुगतान", joined):
+        intent = "payment_query"
+    elif re.search(r"\b(?:status|ready|kab\s+tak|update)\b|कब\s+तक", joined):
+        intent = "status_query"
+    elif esc or re.search(r"\b(?:complaint|leak|noise|vibrat|problem|issue|kharab)\b|शिकायत", joined):
+        intent = "complaint"
+    elif re.search(r"\b(?:service|servicing|slot|book|appointment)\b|सर्विस", joined):
+        intent = "service_booking"
+    else:
+        intent = "other"
+
+    if intent in ("cancel", "reschedule", "payment_query", "insurance_renewal", "status_query", "other"):
+        issue = "none"
+    elif re.search(r"\bbrakes?\b|ब्रेक", joined):
+        issue = "brakes"
+    elif re.search(r"\bac\b|cooling|एसी", joined):
+        issue = "ac"
+    elif re.search(r"\bbattery\b|बैटरी", joined):
+        issue = "battery"
+    elif re.search(r"\btyres?|tires?|टायर\b", joined):
+        issue = "tyres"
+    elif re.search(r"\bengine|oil\s+leak|इंजन\b", joined):
+        issue = "engine"
+    elif re.search(r"\bservice|servicing|सर्विस\b", joined):
+        issue = "periodic_service"
+    else:
+        issue = "other" if intent == "complaint" else "none"
+
+    if esc or re.search(r"\b(?:today|aaj|tomorrow|kal|stuck|urgent)\b|आज|कल", joined):
+        urgency = "high"
+    else:
+        urgency = "medium"
+    return intent, issue, urgency
+
 
 def norm_phone(s: str) -> str:
     cleaned = re.sub(r"[\s\-()]", "", s.strip())
@@ -167,12 +269,16 @@ class PreprocessedThread:
     reg_numbers: list[str]
     candidate_names: list[str]
     customer_texts: list[str]
+    rule_injection_detected: bool
+    rule_escalate: bool
+    rule_escalation_reason: str
 
 
 def preprocess_thread(thread: ThreadInput) -> PreprocessedThread:
     now_date = parse_now_date(thread.now)
     customer_texts = [m.text for m in thread.messages if m.sender == "customer"]
     all_texts = [m.text for m in thread.messages]
+    rule_esc, rule_reason = detect_escalation_signal(customer_texts)
     return PreprocessedThread(
         thread=thread,
         now_date=now_date,
@@ -181,4 +287,7 @@ def preprocess_thread(thread: ThreadInput) -> PreprocessedThread:
         reg_numbers=extract_reg_numbers(all_texts),
         candidate_names=extract_candidate_names(customer_texts),
         customer_texts=customer_texts,
+        rule_injection_detected=detect_injection_patterns(customer_texts),
+        rule_escalate=rule_esc,
+        rule_escalation_reason=rule_reason,
     )

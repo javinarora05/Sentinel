@@ -106,13 +106,20 @@ def apply_rules(
     """Apply deterministic domain rules to the LLM extraction."""
     cid, vehicle_out, matched_v = resolve_customer_and_vehicle(ext, prep, customer)
 
-    # Escalation consistency (legal_threat > safety_risk > angry)
+    # Escalation consistency + deterministic legal/safety safety net (legal_threat > safety_risk > angry)
+    _ESC_RANK = {"legal_threat": 3, "safety_risk": 2, "angry": 1, "none": 0}
     esc_reason = ext.escalation_reason
     escalate = ext.escalation_escalate or (esc_reason != "none")
+    if prep.rule_escalate and _ESC_RANK.get(prep.rule_escalation_reason, 0) > _ESC_RANK.get(esc_reason, 0):
+        escalate = True
+        esc_reason = prep.rule_escalation_reason
     if not escalate:
         esc_reason = "none"
     elif esc_reason == "none":
         esc_reason = "angry"
+
+    # Deterministic prompt-injection safety net (additive)
+    inj_detected = ext.injection_detected or prep.rule_injection_detected
 
     # Mood consistency with angry/legal escalation
     mood = ext.mood
@@ -172,6 +179,7 @@ def apply_rules(
             "requested_slot": req_slot,
             "escalation_escalate": escalate,
             "escalation_reason": esc_reason,
+            "injection_detected": inj_detected,
             "sales_lead_is_lead": is_lead,
             "sales_lead_interest": interest,
             "sales_lead_evidence": evidence,

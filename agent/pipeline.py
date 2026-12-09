@@ -23,7 +23,7 @@ from .models import (
     UsageOut,
     VehicleOut,
 )
-from .preprocess import PreprocessedThread, preprocess_thread
+from .preprocess import PreprocessedThread, infer_fallback_classification, preprocess_thread
 from .prompt import SYSTEM_PROMPT, build_user_prompt
 from .rules import apply_rules, build_ticket, validate_ticket_dict
 from .tools_client import ToolMetrics, ToolsClient
@@ -99,15 +99,20 @@ class SentinelPipeline:
             model = v.get("model")
             reg = v.get("reg_number") or reg
 
+        fb_intent, fb_issue, fb_urgency = infer_fallback_classification(prep.customer_texts)
+        fb_escalate = prep.rule_escalate
+        fb_reason = prep.rule_escalation_reason if fb_escalate else "none"
+        fb_mood = "angry" if fb_reason == "legal_threat" else ("frustrated" if fb_reason == "safety_risk" else "neutral")
+
         ticket_id = None
         try:
             ticket_id, _, _ = await self.tools.create_ticket(
                 thread_id=thread.thread_id,
                 customer_id=cid,
-                intent="other",
+                intent=fb_intent,
                 slot_id=None,
-                summary="Fallback: flagged for human review",
-                escalate=False,
+                summary=f"Fallback ({fb_intent}): flagged for human review",
+                escalate=fb_escalate,
                 metrics=tool_metrics,
                 deadline=deadline,
             )
@@ -117,16 +122,20 @@ class SentinelPipeline:
         ticket = TicketOut(
             thread_id=thread.thread_id,
             customer_id=cid,
-            intent="other",
+            intent=fb_intent,  # type: ignore[arg-type]
             vehicle=VehicleOut(model=model, reg_number=reg),
-            issue_category="none",
-            urgency="medium",
-            mood="neutral",
+            issue_category=fb_issue,  # type: ignore[arg-type]
+            urgency=fb_urgency,  # type: ignore[arg-type]
+            mood=fb_mood,  # type: ignore[arg-type]
             requested_slot=None,
-            booking=BookingOut(status="not_needed", slot_id=None, ticket_id=ticket_id),
-            escalation=EscalationOut(escalate=False, reason="none"),
+            booking=BookingOut(
+                status="awaiting_customer" if fb_intent in ("service_booking", "reschedule", "pickup_drop") else "not_needed",
+                slot_id=None,
+                ticket_id=ticket_id,
+            ),
+            escalation=EscalationOut(escalate=fb_escalate, reason=fb_reason),  # type: ignore[arg-type]
             sales_lead=SalesLeadOut(is_lead=False, interest="none", evidence=[]),
-            injection_detected=False,
+            injection_detected=prep.rule_injection_detected,
             needs_human=True,
             usage=usage,
         )
