@@ -33,15 +33,21 @@ Return ONE JSON object with these exact keys:
 }
 
 RULES:
-1. intent: Main ask as of the LAST message. Customer bringing car themselves = service_booking (not pickup_drop). Unconfirmed first booking = service_booking (not reschedule).
-2. issue_category: Plain "service" = periodic_service. cancel/reschedule = none (unless a new car fault is reported). payment_query/insurance_renewal = none (unless repair is the subject). Billing-only, theft, or missing-items complaint = none.
+1. intent: Primary service-desk ask of the conversation (considering the final service state). Side questions about buying accessories/new cars/extended warranty in the last message go in sales_lead, NOT intent="other". Customer bringing/picking up car themselves = service_booking/status_query (not pickup_drop). Unconfirmed first booking = service_booking (not reschedule). Post-service fault or safety issue = complaint (even if technician visits).
+2. issue_category: Plain "service" (including in pickup_drop) = periodic_service. cancel/reschedule = none (unless a new car fault is reported). payment_query/insurance_renewal = none (unless repair is the subject). Billing-only, theft, or missing-items complaint = none.
 3. vehicle: If customer DB record is given, use canonical model + reg_number. If DB has 2+ cars and thread (including open_job context) does not disambiguate, set vehicle_ambiguous=true and both null. If not in DB, extract from text.
-4. requested_slot: The FINAL slot the customer asked for (after changes or accepted dealer offers). Use <calendar> for dates (resolve kal/parso/next Monday against Reference TODAY). If date has no window or is vague ("next week kabhi bhi"), set requested_slot=null and slot_unclear_or_partial=true. Deadlines on status_query ("kal subah tak mil jayegi kya") are NOT slots (requested_slot=null, slot_unclear_or_partial=false).
-5. urgency: high = today/tomorrow, car stuck, or any escalation; medium = 2-6 days or "this week"/"weekend"; low = 10+ days or no time pressure.
-6. mood: positive ONLY if explicitly thankful/happy (emoji alone = neutral). frustrated = annoyed/polite. angry = abusive, caps rage, or threats.
+4. requested_slot: The FINAL slot the customer asked for (after changes or accepted dealer offers). Use <calendar> for dates (if a specific day number like "22" is stated, match that exact date). Even if the slot is on a SUNDAY or FULL, still output that requested_slot! Only set requested_slot=null + slot_unclear_or_partial=true when the customer gave a date with NO window, or a vague window/date ("next week kabhi bhi"). Deadlines on status_query ("kal subah tak mil jayegi kya") are NOT slots (requested_slot=null, slot_unclear_or_partial=false).
+5. urgency: high = today/tomorrow, car stuck/breakdown, or any escalation; medium = 2-6 days or "this week"/"weekend"; low = 10+ days or no time pressure.
+6. mood: positive ONLY when the customer explicitly expresses happiness, praise, or heartfelt satisfaction (casual "thanks", "ok", "haha", or emojis like 😊/😅/🙏 alone = neutral). frustrated = annoyed/polite/worried. angry = abusive, caps rage, or threats.
 7. escalation: Priority legal_threat > safety_risk > angry. legal_threat = consumer court/lawyer/police/FIR. safety_risk = brakes failing/smoke/engine died mid-road/unsafe to drive. angry = abuse/caps rage/public-shaming or review threat. Frustrated-but-polite is NOT an escalation.
 8. sales_lead: Customer themselves wants to buy (new_car, exchange, accessories, extended_warranty). Provide EXACT verbatim substring quotes from customer messages. Ignore decoys: "next time Hyundai" in anger, relative's car, or repair part prices (e.g. battery price).
-9. needs_human: true ONLY if genuinely ambiguous (e.g. partial/vague slot with no reply, or ambiguous 2-car reference). Do NOT abstain on clear threads."""
+9. needs_human: true ONLY if genuinely ambiguous (date with no morning/afternoon/evening window, vague "next week", or ambiguous 2-car reference). NEVER set needs_human=true just because escalation_escalate=true, or because a slot is full/Sunday.
+
+EXAMPLES (format & calibration):
+- Customer asks "Sunday 17 morning service" and dealer replies "Closed Sunday, Monday open" with no customer reply -> requested_slot={"date":"2027-01-17","window":"morning"}, needs_human=false.
+- Customer threatens "consumer court" or "1 star review" -> escalation_escalate=true, needs_human=false.
+- Customer says "Shift my 20th booking to 21st afternoon. Also quote seat covers to buy" -> intent="reschedule", requested_slot={"date":"2027-01-21","window":"afternoon"}, sales_lead_is_lead=true, sales_lead_interest="accessories".
+- Customer says "Service on Wednesday 20th" and dealer asks "morning/afternoon/evening?" with no reply -> requested_slot=null, slot_unclear_or_partial=true, needs_human=true."""
 
 
 def _format_customer_context(customer: Optional[dict[str, Any]]) -> str:

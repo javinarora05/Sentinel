@@ -137,8 +137,10 @@ def apply_rules(
         req_slot = None
 
     # Urgency verification
+    joined_cust = "\n".join(prep.customer_texts).lower()
+    car_stuck = bool(re.search(r"\b(?:stuck|towing|tow|breakdown|mid[- ]?road|beech road|won'?t start|not starting|start nahi)\b", joined_cust))
     urgency = ext.urgency
-    if escalate:
+    if escalate or car_stuck:
         urgency = "high"
     elif req_slot is not None:
         try:
@@ -146,9 +148,9 @@ def apply_rules(
             gap = (d - prep.now_date).days
             if gap <= 1:
                 urgency = "high"
-            elif 2 <= gap <= 6 and urgency != "high":
+            elif 2 <= gap <= 6:
                 urgency = "medium"
-            elif gap >= 10 and urgency != "high":
+            elif gap >= 10:
                 urgency = "low"
         except ValueError:
             req_slot = None
