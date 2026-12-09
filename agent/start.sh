@@ -1,7 +1,16 @@
 #!/bin/sh
 set -e
 
-if [ "${START_LOCAL_MOCK_TOOLS:-0}" = "1" ] || [ -z "${MOCK_TOOLS_URL:-}" ]; then
+case "${MOCK_TOOLS_URL:-}" in
+  ""|http://localhost:*|http://127.0.0.1:*)
+    NEED_LOCAL_MOCK=1
+    ;;
+  *)
+    NEED_LOCAL_MOCK=0
+    ;;
+esac
+
+if [ "${START_LOCAL_MOCK_TOOLS:-0}" = "1" ] || [ "$NEED_LOCAL_MOCK" = "1" ]; then
   echo "Starting local mock-tools sidecar on 127.0.0.1:8081..."
   uvicorn --app-dir /app/mock-tools app:app --host 127.0.0.1 --port 8081 &
   export MOCK_TOOLS_URL="http://127.0.0.1:8081"
