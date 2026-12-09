@@ -34,6 +34,7 @@ def test_ui_and_health_routes():
 
 
 def test_demo_replay_reads_bundled_demo_threads(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "dummy-key")
     app = create_app()
 
     async def fake_process(thread):
@@ -61,6 +62,35 @@ def test_demo_replay_reads_bundled_demo_threads(monkeypatch):
     data = resp.json()
     assert data["replayed"] == 3
     assert len(data["thread_ids"]) == 3
+
+
+def test_tickets_summary_and_advisor_edit_diff(monkeypatch):
+    app = create_app()
+
+    async def fake_create_ticket(**kwargs):
+        return "T00099", None, "open"
+
+    monkeypatch.setattr(app.state.pipeline.tools, "create_ticket", fake_create_ticket)
+    client = TestClient(app)
+
+    # Replay without LLM key -> deterministic_no_key mode
+    r_rep = client.post("/api/demo/replay?count=2")
+    assert r_rep.status_code == 200
+    rep_data = r_rep.json()
+    assert rep_data["replayed"] == 2
+    assert rep_data["mode"] == "deterministic_no_key"
+
+    r_list = client.get("/api/tickets")
+    assert r_list.status_code == 200
+    body = r_list.json()
+    assert body["summary"]["processed"] == 2
+    tid = body["tickets"][0]["ticket"]["thread_id"]
+
+    r_app = client.post(f"/api/tickets/{tid}/approve", json={"intent": "complaint", "urgency": "high"})
+    assert r_app.status_code == 200
+    rec = r_app.json()["record"]
+    assert rec["advisor_status"] == "approved"
+    assert rec["ticket"]["intent"] == "complaint"
 
 
 def test_process_no_429_under_200_burst_while_demo_is_rate_limited(monkeypatch):

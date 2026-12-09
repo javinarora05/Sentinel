@@ -6,7 +6,7 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from pydantic import ValidationError
@@ -44,6 +44,7 @@ class CockpitRecord:
     model_used: str
     advisor_status: str = "pending"  # "pending" | "approved" | "handed_over"
     trace_id: str = ""
+    edited_fields: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class SentinelPipeline:
@@ -55,6 +56,7 @@ class SentinelPipeline:
         self._ticket_cache: dict[str, TicketOut] = {}
         self.cockpit_records: dict[str, CockpitRecord] = {}
         self._order: list[str] = []
+        self.duplicates_avoided: int = 0
 
     def _get_lock(self, thread_id: str) -> asyncio.Lock:
         if thread_id not in self._locks:
@@ -65,6 +67,7 @@ class SentinelPipeline:
         self._ticket_cache.clear()
         self.cockpit_records.clear()
         self._order.clear()
+        self.duplicates_avoided = 0
 
     def list_records(self) -> list[CockpitRecord]:
         return [self.cockpit_records[tid] for tid in reversed(self._order) if tid in self.cockpit_records]
@@ -155,6 +158,7 @@ class SentinelPipeline:
         lock = self._get_lock(thread.thread_id)
         async with lock:
             if thread.thread_id in self._ticket_cache:
+                self.duplicates_avoided += 1
                 return self._ticket_cache[thread.thread_id]
 
             t0 = time.perf_counter()
