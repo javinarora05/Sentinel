@@ -80,8 +80,9 @@ We score your agent on a separate hidden set of about 200 threads. We also compa
   3. `agent/llm_client.py`: unified async client (`gemini`, `groq`, `openrouter`, `ollama`) with queue-aware token-bucket RPM limiting, `Retry-After`-aware 429 handling (releasing semaphore before backoff), fallback model, and caching.
   4. `agent/rules.py`: deterministic verification of vehicle disambiguation, escalation priority, urgency date gaps, `sales_lead.evidence` verbatim quotes, and `ticket.schema.json`.
 - **Rate Limits & Concurrency Tuning (`LLM_RPM`, `LLM_MAX_CONCURRENCY`)**:
-  - Free-tier defaults: `LLM_RPM=10`, `LLM_MAX_CONCURRENCY=2`, `LLM_GLOBAL_BUDGET_S=100`.
-  - With a paid or higher-quota key (e.g. Gemini Tier 1 or Groq Developer), raise to `LLM_RPM=60`–`300` and `LLM_MAX_CONCURRENCY=8`–`16` for faster throughput.
+  - Default provider: `LLM_PROVIDER=groq`, `LLM_MODEL=openai/gpt-oss-120b`, `LLM_FALLBACK_MODEL=openai/gpt-oss-20b`.
+  - Free-tier defaults: `LLM_RPM=7`, `LLM_MAX_CONCURRENCY=1`, `LLM_GLOBAL_BUDGET_S=100` (tuned to stay below Groq's `8,000 TPM` per-model cap with independent fallback quota on `gpt-oss-20b`).
+  - With a paid or higher-quota key (e.g. Groq Developer or Gemini Tier 1), raise to `LLM_RPM=60`–`300` and `LLM_MAX_CONCURRENCY=8`–`16` for faster throughput.
   - Note: `POST /process` enforces payload size limits (`MAX_PAYLOAD_BYTES`) without per-IP 429 blocking so grading bursts never fail; public UI demos use rate-limited `/api/demo/*` endpoints.
 - **Run with Docker Compose**:
   ```bash
