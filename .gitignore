@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .env
 eval/outputs/
+eval/outputs_unlabelled/
 .venv/
 node_modules/
 .pytest_cache/
