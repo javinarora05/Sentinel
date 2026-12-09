@@ -1,0 +1,8 @@
+# AI Collaboration Logs — Sentinel
+
+This directory contains the sanitized session transcript (`session_transcript.jsonl`, with all API keys redacted) demonstrating how the candidate directed AI across the engineering lifecycle:
+
+1. **Phase 0 (Research & Architecture)**: Audited `BRIEF.md`, `schema/*.json`, `eval/score.py`, `mock-tools/app.py`, and all 60 dev labels before writing any code; identified macro-F1 weighting, `needs_human` 0.3 penalty, `open_job` inside vehicle objects, and free-tier rate-limit bottlenecks.
+2. **Core Pipeline & Tests**: Built modular typed Python (`agent/preprocess.py`, `tools_client.py`, `llm_client.py`, `rules.py`, `pipeline.py`) with 23 pytest unit/integration/adversarial tests (503-after-commit idempotency, 409 slot_full, 200-burst no-429, deadline budget, semaphore release on 429, multilingual injection/escalation safety nets).
+3. **Stratified Evaluation & Failure Analysis**: Built `eval/make_split.py` (40 tune / 20 held-out stratified split) and `eval/run_split_eval.py`. Measured Groq `openai/gpt-oss-120b` (`reasoning_effort="low"`) + `openai/gpt-oss-20b` fallback against `mock-tools` (`FAILURE_RATE=0.15`), calibrated `needs_human` & urgency rules on the tune split only (`intent_f1`: `0.875 -> 0.945`, `field_accuracy`: `0.854 -> 0.920`, `held_out`: `0.947`), and separately compared all 40 unlabelled threads against `dev/unlabelled/self_labels.json`.
+4. **UI, Docker & Render Deployment**: Built the Service Advisor Cockpit (`/app`) and Sentinel Landing Page (`/`), configured single-container sidecar startup (`agent/start.sh`) for Render, and ran live smoke tests against `https://sentinel-ch1i.onrender.com`.
