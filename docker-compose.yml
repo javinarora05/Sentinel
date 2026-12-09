@@ -7,17 +7,20 @@ services:
       FAILURE_RATE: "0.15"
       MIN_DELAY_MS: "1000"
       MAX_DELAY_MS: "3000"
-      # SEED: "42"   # reproducible failures
 
-  # Example: add your own agent service. Must expose POST /process on port 8000.
-  # agent:
-  #   build: ./agent
-  #   ports:
-  #     - "8000:8000"
-  #   environment:
-  #     - MOCK_TOOLS_URL=http://mock-tools:8081
-  #     - LLM_PROVIDER=${LLM_PROVIDER}
-  #     - LLM_MODEL=${LLM_MODEL}
-  #     - LLM_API_KEY=${LLM_API_KEY}
-  #   depends_on:
-  #     - mock-tools
+  agent:
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - MOCK_TOOLS_URL=http://mock-tools:8081
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - LLM_MODEL=${LLM_MODEL:-gemini-2.5-flash}
+      - LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-gemini-2.5-flash-lite}
+      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_RPM=${LLM_RPM:-10}
+      - PUBLIC_PROCESS_RPM=${PUBLIC_PROCESS_RPM:-120}
+    depends_on:
+      - mock-tools

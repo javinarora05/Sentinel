@@ -68,3 +68,25 @@ Your repo must contain:
 Then fill in the Google Form linked in the email.
 
 We score your agent on a separate hidden set of about 200 threads. We also compare your `results.json` with what we measure. Overfitting to the dev set will show up as a big gap, so report your numbers honestly.
+
+---
+
+## Sentinel Architecture & Reproduction
+
+- **Agent (`agent/`)**: FastAPI service exposing `POST /process`, `GET /health`, the Service Advisor Cockpit at `GET /app`, and the product landing page at `GET /`.
+- **Pipeline**:
+  1. `agent/preprocess.py`: normalizes messages, extracts phones & spoken/spaced vehicle registration plates, and precomputes a 28-day calendar from `thread.now`.
+  2. `agent/tools_client.py`: parallel `customer_lookup` across all phones (falling back to `reg_number` and `name`), 503 retry with exponential backoff + jitter, and deterministic `Idempotency-Key` on `create_ticket`.
+  3. `agent/llm_client.py`: unified async client (`gemini`, `groq`, `openrouter`, `ollama`) with token-bucket RPM limiting, `Retry-After`-aware 429 handling, fallback model, and caching.
+  4. `agent/rules.py`: deterministic verification of vehicle disambiguation, escalation priority, urgency date gaps, `sales_lead.evidence` verbatim quotes, and `ticket.schema.json`.
+- **Run with Docker Compose**:
+  ```bash
+  cp .env.example .env   # set LLM_API_KEY
+  docker compose up --build
+  ```
+- **Run Tests & Stratified Split Evaluation**:
+  ```bash
+  pytest -v
+  python eval/make_split.py
+  python eval/run_split_eval.py --agent http://localhost:8000/process --tools http://localhost:8081
+  ```
