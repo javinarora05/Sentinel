@@ -58,17 +58,22 @@ def main() -> None:
     print("\n=== FULL DEV (60 threads) ===")
     print(report(full_res))
 
-    # Write results.json using real held-out headline + full breakdown
+    # Write results.json with full 60-thread dev numbers as headline keys + tune/held_out blocks
     headline = {
-        "split": "held_out_20_of_60",
-        "intent_f1": round(held_res["intent_f1"], 4),
-        "field_accuracy": round(held_res["field_accuracy"], 4),
-        "escalation_recall": round(held_res["escalation_recall"] or 0.0, 4),
-        "avg_llm_calls": round(held_res["avg_llm_calls"] or 0.0, 4),
-        "avg_tokens": round(held_res["avg_tokens"] or 0.0, 2),
-        "held_out": held_res,
-        "tune": tune_res,
+        "split": "full_dev_60_with_40_20_stratified_split",
+        "intent_f1": round(full_res["intent_f1"], 4),
+        "field_accuracy": round(full_res["field_accuracy"], 4),
+        "escalation_recall": round(full_res["escalation_recall"] or 0.0, 4),
+        "avg_llm_calls": round(full_res["avg_llm_calls"] or 0.0, 4),
+        "avg_tokens": round(full_res["avg_tokens"] or 0.0, 2),
+        "notes": (
+            "Produced by running eval/run_split_eval.py against mock-tools with default failures ON "
+            "(FAILURE_RATE=0.15, MIN_DELAY_MS=1000, MAX_DELAY_MS=3000) and scoring with eval/score.py. "
+            "Stratified 40-tune / 20-held_out split from eval/split.json."
+        ),
         "full_dev": full_res,
+        "tune": tune_res,
+        "held_out": held_res,
     }
     Path(args.results_out).write_text(json.dumps(headline, indent=2), encoding="utf-8")
     print(f"\nSaved {args.results_out}")
