@@ -15,6 +15,10 @@ import httpx
 from .config import Settings
 
 
+class BudgetExhaustedError(RuntimeError):
+    """Raised when remaining global request budget cannot accommodate waiting/retrying."""
+
+
 @dataclass
 class LLMResult:
     raw_text: str
@@ -27,7 +31,7 @@ class LLMResult:
 
 
 class TokenBucket:
-    """Async token-bucket rate limiter for RPM control."""
+    """Queue-aware async token-bucket rate limiter for RPM control."""
 
     def __init__(self, rpm: int):
         self.rpm = max(1, rpm)
@@ -35,14 +39,17 @@ class TokenBucket:
         self._lock = asyncio.Lock()
         self._next_allowed = 0.0
 
-    async def acquire(self) -> None:
+    async def acquire(self, deadline: Optional[float] = None) -> None:
         async with self._lock:
             now = time.monotonic()
-            if now < self._next_allowed:
-                wait = self._next_allowed - now
-                self._next_allowed += self.interval
+            wait = max(0.0, self._next_allowed - now)
+            if deadline is not None and (now + wait) >= (deadline - 1.0):
+                raise BudgetExhaustedError(
+                    f"Projected token-bucket wait ({wait:.1f}s) exceeds remaining global budget"
+                )
+            if wait > 0:
+                self._next_allowed = self._next_allowed + self.interval
             else:
-                wait = 0.0
                 self._next_allowed = now + self.interval
         if wait > 0:
             await asyncio.sleep(wait)
@@ -73,7 +80,7 @@ def _extract_json(text: str) -> Optional[dict[str, Any]]:
 
 
 class LLMClient:
-    """Provider-agnostic LLM client with rate limiting, 429 backoff, fallback, and caching."""
+    """Provider-agnostic LLM client with queue-aware rate limiting, 429 backoff, fallback, and caching."""
 
     def __init__(self, settings: Settings, client: Optional[httpx.AsyncClient] = None):
         self.settings = settings
@@ -93,7 +100,11 @@ class LLMClient:
         user_prompt: str,
         *,
         use_cache: bool = True,
+        deadline: Optional[float] = None,
     ) -> LLMResult:
+        if deadline is None:
+            deadline = time.monotonic() + self.settings.llm_global_budget_s
+
         cache_key = hashlib.sha256(
             f"{self.settings.llm_provider}:{self.settings.llm_model}:{system_prompt}\n---\n{user_prompt}".encode("utf-8")
         ).hexdigest()
@@ -118,11 +129,22 @@ class LLMClient:
         total_completion = 0
         last_err: Optional[Exception] = None
 
-        for model in models_to_try:
-            for attempt in range(3):
-                await self._bucket.acquire()
-                async with self._sem:
-                    try:
+        for m_idx, model in enumerate(models_to_try):
+            has_fallback = m_idx < len(models_to_try) - 1
+            max_attempts = 2 if has_fallback else 3
+            for attempt in range(max_attempts):
+                if time.monotonic() >= deadline - 0.5:
+                    raise BudgetExhaustedError(f"Global LLM deadline exceeded before {model}")
+
+                await self._bucket.acquire(deadline=deadline)
+
+                sleep_after: float = 0.0
+                switch_model = False
+                try:
+                    async with self._sem:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0.5:
+                            raise BudgetExhaustedError("Global LLM deadline exceeded inside semaphore")
                         total_calls += 1
                         raw, pt, ct = await self._call_provider(model, system_prompt, user_prompt)
                         total_prompt += pt
@@ -140,14 +162,31 @@ class LLMClient:
                         if use_cache and parsed is not None:
                             self._cache[cache_key] = res
                         return res
-                    except _RateLimitError as exc:
-                        last_err = exc
-                        wait_s = exc.retry_after if exc.retry_after is not None else (2.0 * (2**attempt) + random.uniform(0.1, 0.6))
-                        await asyncio.sleep(min(wait_s, 20.0))
-                    except Exception as exc:
-                        last_err = exc
-                        if attempt < 2:
-                            await asyncio.sleep(1.0 + random.uniform(0.1, 0.5))
+                except _RateLimitError as exc:
+                    last_err = exc
+                    wait_s = exc.retry_after if exc.retry_after is not None else (1.5 * (2**attempt) + random.uniform(0.1, 0.4))
+                    remaining = deadline - time.monotonic()
+                    if has_fallback and (attempt >= 1 or wait_s > min(8.0, remaining - 2.0)):
+                        # Try fallback model right away instead of burning budget waiting on primary
+                        switch_model = True
+                    elif wait_s >= remaining - 1.0:
+                        raise BudgetExhaustedError(f"429 backoff ({wait_s:.1f}s) exceeds remaining budget") from exc
+                    else:
+                        sleep_after = min(wait_s, 15.0)
+                except BudgetExhaustedError:
+                    raise
+                except Exception as exc:
+                    last_err = exc
+                    if has_fallback and attempt >= 1:
+                        switch_model = True
+                    elif attempt < max_attempts - 1:
+                        sleep_after = min(1.0 + random.uniform(0.1, 0.4), max(0.0, deadline - time.monotonic() - 1.0))
+
+                # Sleep OUTSIDE semaphore so other concurrent threads are never blocked
+                if sleep_after > 0:
+                    await asyncio.sleep(sleep_after)
+                if switch_model:
+                    break
 
         raise RuntimeError(f"LLM call failed after retries/fallback: {last_err}")
 

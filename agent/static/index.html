@@ -173,7 +173,7 @@
         }]
       };
       try {
-        const r = await fetch('/process', {
+        const r = await fetch('/api/demo/process', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(thread)

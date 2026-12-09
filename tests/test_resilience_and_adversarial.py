@@ -27,7 +27,9 @@ class StubLLM(LLMClient):
         self.payload = payload
         self.calls = 0
 
-    async def complete_json(self, system_prompt: str, user_prompt: str, *, use_cache: bool = True) -> LLMResult:
+    async def complete_json(
+        self, system_prompt: str, user_prompt: str, *, use_cache: bool = True, deadline=None
+    ) -> LLMResult:
         self.calls += 1
         return LLMResult(
             raw_text=json.dumps(self.payload),
@@ -217,3 +219,89 @@ async def test_llm_429_fallback_to_secondary_model():
     assert res.model_used == "fallback-model"
     assert res.parsed == {"intent": "other"}
     assert "primary" in calls and "fallback" in calls
+
+
+@pytest.mark.asyncio
+async def test_token_bucket_deadline_degrades_without_sleeping():
+    import asyncio
+    import time
+    from agent.llm_client import BudgetExhaustedError, TokenBucket
+
+    bucket = TokenBucket(rpm=6)  # 10s interval
+    await bucket.acquire()
+    t0 = time.monotonic()
+    with pytest.raises(BudgetExhaustedError):
+        # Projected wait is ~10s, deadline is only 2s away -> must abort immediately
+        await bucket.acquire(deadline=time.monotonic() + 2.0)
+    assert (time.monotonic() - t0) < 0.2
+
+
+@pytest.mark.asyncio
+async def test_semaphore_released_during_429_backoff():
+    import asyncio
+    import time
+
+    events: list[str] = []
+
+    async def mock_gemini(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        user_txt = body["contents"][0]["parts"][0]["text"]
+        if "req-A" in user_txt and events.count("A_429") == 0:
+            events.append("A_429")
+            return httpx.Response(429, headers={"retry-after": "0.5"}, json={"error": "rate_limit"})
+        events.append("OK_" + user_txt)
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": '{"intent":"other"}'}]}}],
+                "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5},
+            },
+        )
+
+    settings = Settings(
+        llm_provider="gemini",
+        llm_model="m1",
+        llm_fallback_model="",
+        llm_api_key="test-key",
+        llm_rpm=600,
+        llm_max_concurrency=1,  # strict concurrency=1
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(mock_gemini)) as client:
+        llm = LLMClient(settings, client=client)
+        task_a = asyncio.create_task(llm.complete_json("sys", "req-A"))
+        await asyncio.sleep(0.05)  # let A hit 429 and enter backoff sleep
+        t0 = time.monotonic()
+        res_b = await llm.complete_json("sys", "req-B")
+        elapsed_b = time.monotonic() - t0
+        res_a = await task_a
+
+    assert res_b.parsed == {"intent": "other"}
+    assert res_a.parsed == {"intent": "other"}
+    # B finished while A was sleeping on 0.5s backoff
+    assert elapsed_b < 0.35
+    assert events.index("OK_req-B") < events.index("OK_req-A")
+
+
+@pytest.mark.asyncio
+async def test_always_one_ticket_when_llm_down_or_exception():
+    mock_app_mod.load_state()
+    mock_app_mod.cfg.min_delay_ms = 0
+    mock_app_mod.cfg.max_delay_ms = 0
+    mock_app_mod.cfg.failure_rate = 0.0
+
+    class BrokenLLM(LLMClient):
+        async def complete_json(self, *args, **kwargs):
+            raise RuntimeError("LLM provider unreachable")
+
+    transport = httpx.ASGITransport(app=mock_app_mod.app)
+    settings = Settings(llm_api_key="dummy", tools_budget_s=15.0)
+    async with httpx.AsyncClient(transport=transport, base_url="http://mock-tools") as client:
+        tools = ToolsClient(settings, client=client)
+        pipe = SentinelPipeline(settings, BrokenLLM(settings), tools)
+        res = await pipe.process_thread(_make_thread("ADV_LLM_DOWN", "Need periodic service tomorrow"))
+
+    assert res.needs_human is True
+    assert res.booking.ticket_id is not None
+    assert validate_ticket_dict(res.model_dump()) == []
+    srv_tickets = [t for t in mock_app_mod.TICKETS if t["thread_id"] == "ADV_LLM_DOWN"]
+    assert len(srv_tickets) == 1

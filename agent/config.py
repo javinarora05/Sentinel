@@ -15,11 +15,12 @@ class Settings:
     llm_rpm: int = int(os.getenv("LLM_RPM", "10"))
     llm_max_concurrency: int = int(os.getenv("LLM_MAX_CONCURRENCY", "2"))
     llm_timeout_s: float = float(os.getenv("LLM_TIMEOUT_S", "35.0"))
+    llm_global_budget_s: float = float(os.getenv("LLM_GLOBAL_BUDGET_S", "100.0"))
     tools_budget_s: float = float(os.getenv("TOOLS_BUDGET_S", "45.0"))
     tools_per_call_timeout_s: float = float(os.getenv("TOOLS_PER_CALL_TIMEOUT_S", "8.0"))
 
-    # Public /process protection
-    public_rpm: int = int(os.getenv("PUBLIC_PROCESS_RPM", "60"))
+    # Public protection (payload cap on /process; rate limit only on /api/demo/*)
+    demo_rpm: int = int(os.getenv("DEMO_RPM", "15"))
     max_payload_bytes: int = int(os.getenv("MAX_PAYLOAD_BYTES", "131072"))  # 128 KB
 
 

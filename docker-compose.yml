@@ -21,6 +21,8 @@ services:
       - LLM_FALLBACK_MODEL=${LLM_FALLBACK_MODEL:-gemini-2.5-flash-lite}
       - LLM_API_KEY=${LLM_API_KEY}
       - LLM_RPM=${LLM_RPM:-10}
-      - PUBLIC_PROCESS_RPM=${PUBLIC_PROCESS_RPM:-120}
+      - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-2}
+      - LLM_GLOBAL_BUDGET_S=${LLM_GLOBAL_BUDGET_S:-100}
+      - DEMO_RPM=${DEMO_RPM:-15}
     depends_on:
       - mock-tools

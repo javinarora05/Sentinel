@@ -11,19 +11,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 
 from .config import get_settings
 from .llm_client import LLMClient
-from .models import (
-    BookingOut,
-    EscalationOut,
-    SalesLeadOut,
-    ThreadInput,
-    TicketOut,
-    UsageOut,
-    VehicleOut,
-)
+from .models import ThreadInput, TicketOut
 from .pipeline import SentinelPipeline
 from .tools_client import ToolsClient
 
@@ -55,7 +47,7 @@ def create_app() -> FastAPI:
     llm = LLMClient(settings)
     tools = ToolsClient(settings)
     pipeline = SentinelPipeline(settings, llm, tools)
-    limiter = SimpleRateLimiter(settings.public_rpm)
+    demo_limiter = SimpleRateLimiter(settings.demo_rpm)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -82,9 +74,26 @@ def create_app() -> FastAPI:
         if len(raw_body) > settings.max_payload_bytes:
             raise HTTPException(status_code=413, detail="Payload too large")
 
+        try:
+            payload = json.loads(raw_body)
+            thread = ThreadInput.model_validate(payload)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid thread payload: {exc}")
+
+        try:
+            return await pipeline.process_thread(thread)
+        except Exception:
+            return await pipeline.degrade_ticket(thread)
+
+    @app.post("/api/demo/process", response_model=TicketOut)
+    async def demo_process(request: Request):
         client_ip = request.client.host if request.client else "unknown"
-        if not limiter.allow(client_ip):
-            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        if not demo_limiter.allow(client_ip):
+            raise HTTPException(status_code=429, detail="Demo rate limit exceeded; please retry in a minute")
+
+        raw_body = await request.body()
+        if len(raw_body) > settings.max_payload_bytes:
+            raise HTTPException(status_code=413, detail="Payload too large")
 
         try:
             payload = json.loads(raw_body)
@@ -95,24 +104,7 @@ def create_app() -> FastAPI:
         try:
             return await pipeline.process_thread(thread)
         except Exception:
-            # Never return 500 on valid thread input; return schema-valid fallback
-            fallback = TicketOut(
-                thread_id=thread.thread_id,
-                customer_id=None,
-                intent="other",
-                vehicle=VehicleOut(model=None, reg_number=None),
-                issue_category="none",
-                urgency="medium",
-                mood="neutral",
-                requested_slot=None,
-                booking=BookingOut(status="not_needed", slot_id=None, ticket_id=None),
-                escalation=EscalationOut(escalate=False, reason="none"),
-                sales_lead=SalesLeadOut(is_lead=False, interest="none", evidence=[]),
-                injection_detected=False,
-                needs_human=True,
-                usage=UsageOut(llm_calls=0, prompt_tokens=0, completion_tokens=0),
-            )
-            return JSONResponse(content=fallback.model_dump(), status_code=200)
+            return await pipeline.degrade_ticket(thread)
 
     @app.get("/api/tickets")
     async def list_tickets():
@@ -156,7 +148,11 @@ def create_app() -> FastAPI:
         }
 
     @app.post("/api/demo/replay")
-    async def demo_replay(count: int = 6):
+    async def demo_replay(request: Request, count: int = 6):
+        client_ip = request.client.host if request.client else "unknown"
+        if not demo_limiter.allow(client_ip):
+            raise HTTPException(status_code=429, detail="Demo rate limit exceeded")
+
         demo_dir = _DEMO_DIR if _DEMO_DIR.exists() else (_REPO_ROOT / "dev" / "labelled" / "threads")
         if not demo_dir.exists():
             return {"replayed": 0, "thread_ids": []}
