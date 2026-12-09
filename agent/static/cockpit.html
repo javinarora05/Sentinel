@@ -625,7 +625,8 @@
       // Right Inspector Panel
       const mood = MOOD_META[t.mood] || MOOD_META.neutral;
       const canMutate = currentScope === 'live' && advisorAuth.authenticated;
-      const hasUndo = Array.isArray(rec.audit_trail) && rec.audit_trail.some(a => a.action === 'approve' || a.action === 'handover');
+      const canEdit = canMutate || currentScope === 'demo';
+      const hasUndo = Array.isArray(rec.audit_trail) && rec.audit_trail.some(a => String(a.action).startsWith('approve') || String(a.action).startsWith('handover'));
       const audits = rec.audit_trail || [];
       const whyEntries = Object.entries(rec.why_quotes || {});
 
@@ -634,7 +635,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-bold text-slate-900 dark:text-white">Advisor Action Panel</h2>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400">${canMutate ? 'Changes persist to SQLite audit log.' : 'Demo preview — sign in and switch to Live to save actions.'}</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">${canMutate ? 'Changes persist to SQLite audit log.' : 'Browser-local demo sandbox (Reset Demo restores defaults).'}</p>
           </div>
           <div class="flex items-center gap-1.5">
             <button onclick="approveTicket('${escHtml(t.thread_id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">Approve</button>
@@ -676,13 +677,13 @@
           <div class="grid grid-cols-2 gap-2.5 text-xs">
             <div>
               <label for="edit-intent" class="text-[11px] text-slate-500 block mb-1">Intent</label>
-              <select id="edit-intent" ${canMutate ? '' : 'disabled'} class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs">
+              <select id="edit-intent" ${canEdit ? '' : 'disabled'} class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs">
                 ${Object.entries(INTENT_LABELS).map(([k, lbl]) => `<option value="${k}" ${t.intent === k ? 'selected' : ''}>${lbl}</option>`).join('')}
               </select>
             </div>
             <div>
               <label for="edit-urgency" class="text-[11px] text-slate-500 block mb-1">Urgency</label>
-              <select id="edit-urgency" ${canMutate ? '' : 'disabled'} class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs">
+              <select id="edit-urgency" ${canEdit ? '' : 'disabled'} class="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs">
                 <option value="low" ${t.urgency === 'low' ? 'selected' : ''}>Low</option>
                 <option value="medium" ${t.urgency === 'medium' ? 'selected' : ''}>Medium</option>
                 <option value="high" ${t.urgency === 'high' ? 'selected' : ''}>High</option>
@@ -773,10 +774,60 @@
       }
     }
 
+    function mutateDemoLocal(tid, action, bodyObj) {
+      const rec = allRecords.find(r => r.ticket.thread_id === tid);
+      if (!rec) return;
+      rec.audit_trail = rec.audit_trail || [];
+      rec.edited_fields = rec.edited_fields || {};
+      const nowSec = Date.now() / 1000;
+      if (action === 'approve') {
+        const prevStatus = rec.advisor_status;
+        const changes = {};
+        if (bodyObj) {
+          for (const k of ['intent', 'urgency']) {
+            if (bodyObj[k] && bodyObj[k] !== rec.ticket[k]) {
+              changes[k] = { from: rec.ticket[k], to: bodyObj[k] };
+              rec.edited_fields[k] = changes[k];
+              rec.ticket[k] = bodyObj[k];
+            }
+          }
+        }
+        rec.advisor_status = 'approved';
+        rec.audit_trail.push({ action: 'approve (demo)', actor: 'browser-demo', details: { prev_status: prevStatus, changes }, ts: nowSec });
+        showToast('Demo sandbox: Approve simulated locally (Reset Demo restores defaults)');
+      } else if (action === 'handover') {
+        const prevStatus = rec.advisor_status;
+        const prevNeeds = rec.ticket.needs_human;
+        rec.ticket.needs_human = true;
+        rec.advisor_status = 'handed_over';
+        rec.audit_trail.push({ action: 'handover (demo)', actor: 'browser-demo', details: { prev_status: prevStatus, prev_needs_human: prevNeeds }, ts: nowSec });
+        showToast('Demo sandbox: Handover simulated locally');
+      } else if (action === 'undo') {
+        const idx = [...rec.audit_trail].reverse().findIndex(a => String(a.action).startsWith('approve') || String(a.action).startsWith('handover'));
+        if (idx === -1) return;
+        const realIdx = rec.audit_trail.length - 1 - idx;
+        const last = rec.audit_trail.splice(realIdx, 1)[0];
+        const d = last.details || {};
+        if (d.prev_status !== undefined) rec.advisor_status = d.prev_status;
+        if (d.prev_needs_human !== undefined) rec.ticket.needs_human = d.prev_needs_human;
+        for (const [k, diff] of Object.entries(d.changes || {})) {
+          rec.ticket[k] = diff.from;
+          delete rec.edited_fields[k];
+        }
+        rec.audit_trail.push({ action: 'undo (demo)', actor: 'browser-demo', details: {}, ts: nowSec });
+        showToast('Demo sandbox: Action undone locally');
+      }
+      renderQueue();
+    }
+
     async function mutateTicket(tid, action, bodyObj) {
-      if (currentScope !== 'live' || !advisorAuth.authenticated) {
+      if (currentScope === 'demo') {
+        mutateDemoLocal(tid, action, bodyObj);
+        return;
+      }
+      if (!advisorAuth.authenticated) {
         openAuthModal();
-        showToast('Sign in as Advisor and switch to Live to save changes');
+        showToast('Sign in as Advisor to save Live changes');
         return;
       }
       const opts = {

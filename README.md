@@ -47,7 +47,7 @@ Serves the agent on `http://localhost:8000` and `mock-tools` (`15%` simulated `5
 - `POST /process` — Main grading/service endpoint (`ThreadInput` -> `TicketOut`). Optional `PROCESS_API_KEY`.
 - `GET /api/tickets?scope=demo|live` — `scope=demo` returns 14 anonymized `SIM*` scenarios publicly; `scope=live` requires advisor auth.
 - `POST /api/advisor/login` & `/logout` — Rate-limited credential login with `HttpOnly` session + CSRF token.
-- `POST /api/tickets/{id}/approve|handover|undo` — Authenticated + CSRF/Origin-protected ticket actions with SQLite audit log.
+- `POST /api/tickets/{id}/approve|handover|undo` — Authenticated + CSRF/Origin-protected ticket actions with SQLite audit log. *(Note: On `/app` in **Demo** mode, reviewers can simulate Intent/Urgency edits, Approve, Handover, and Undo locally in the browser with zero credentials or API quota; `Reset Demo` restores the 14 anonymized scenarios, while **Live** queue access remains fail-closed behind `SENTINEL_ADVISOR_TOKEN`.)*
 - `POST /api/demo/replay` & `POST /api/demo/process` — Zero-quota cache replay & deterministic preview (`ALLOW_LIVE_DEMO=0`).
 - `GET /api/metrics` — Serves `results.json` + live counts.
 
