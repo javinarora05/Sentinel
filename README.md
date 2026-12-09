@@ -1,6 +1,6 @@
-# Trackaroo Round 2 starter kit: Service Desk Agent
+# Sentinel — Service Desk Agent (Trackaroo Round 2)
 
-Read [BRIEF.md](BRIEF.md) first. It explains the problem, what to submit and how you're scored. This README covers how to use the kit.
+> **Sentinel** is an autonomous WhatsApp/SMS triage & booking agent for Indian multi-brand car dealerships (`POST /process`), paired with a Service Advisor Cockpit (`/app`) and product landing page (`/`). Read [BRIEF.md](BRIEF.md) for the task specification and [DECISIONS.md](DECISIONS.md) for engineering trade-offs.
 
 ## What's in here
 | Path | What it is |
