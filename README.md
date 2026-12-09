@@ -36,7 +36,7 @@ flowchart LR
 
 1. **[agent/preprocess.py](agent/preprocess.py):** Normalizes multi-channel phone numbers, parses standard/spaced/spoken registration plates, builds a 28-day calendar from `thread.now`, and runs deterministic legal/safety/injection regex safety nets.
 2. **[agent/tools_client.py](agent/tools_client.py):** Shared `httpx.AsyncClient` with bounded retries, jitter, parallel phone lookup, `409 slot_full` fallback, and idempotent ticket creation. Never calls `/admin/*`.
-3. **[agent/llm_client.py](agent/llm_client.py):** Provider-agnostic async client (`groq`, `gemini`, `openrouter`, `ollama`) with queue-aware `TokenBucket` RPM limiting, semaphore release before `429` backoff sleeps, prompt-hash caching, `reasoning_effort="low"` for Groq `gpt-oss`, and automatic fallback within a `100s` global deadline.
+3. **[agent/llm_client.py](agent/llm_client.py):** Provider-agnostic async client (`groq`, `gemini`, `openrouter`, `ollama`) with header-driven `AdaptiveModelPacer` (reads `x-ratelimit-remaining-*` / `retry-after`, optional `LLM_RPM` cap), semaphore release before `429` backoff sleeps, secondary-model spillover before deterministic fallback, prompt-hash caching, and `reasoning_effort="low"` for Groq `gpt-oss` within a `100s` global deadline.
 4. **[agent/rules.py](agent/rules.py):** Deterministic post-LLM verification for 2-vehicle disambiguation, escalation priority, slot-gap & insurance-expiry urgency, `issue_category` consistency, verbatim `sales_lead.evidence` substring filtering, and JSON Schema (`ticket.schema.json`) validation.
 5. **[agent/pipeline.py](agent/pipeline.py) & [agent/main.py](agent/main.py):** Per-`thread_id` `asyncio.Lock` + cache, structured JSON trace logging, graceful degradation (`degrade_ticket` always creates 1 ticket even if the LLM is unreachable), payload size cap on `/process`, and IP rate limits on `/api/demo/*`.
 
@@ -101,8 +101,8 @@ Copy `.env.example` to `.env` and set `LLM_API_KEY`:
 | `LLM_MODEL` | `openai/gpt-oss-120b` | Primary structured-output model |
 | `LLM_FALLBACK_MODEL` | `openai/gpt-oss-20b` | Fallback on persistent `429` / `5xx` |
 | `LLM_API_KEY` | *(required)* | Provider API key (passed via headers, never query params) |
-| `LLM_RPM` | `7` | Free-tier pacing to stay under Groq's `8,000 TPM` per-model cap; raise to `60`–`300` on paid keys |
-| `LLM_MAX_CONCURRENCY` | `1` | Raise to `8`–`16` with higher-tier keys |
+| `LLM_RPM` | `0` | Adaptive header-driven pacing (`0` = no fixed cap; set positive integer only if an explicit RPM ceiling is desired) |
+| `LLM_MAX_CONCURRENCY` | `8` | Max simultaneous in-flight LLM calls per worker; pacer throttles dynamically on `429` or low remaining quota headers |
 | `LLM_GLOBAL_BUDGET_S` | `100` | Global deadline before graceful degradation (well below `120s` contract) |
 | `MOCK_TOOLS_URL` | `http://localhost:8081` | Set to `http://mock-tools:8081` in Docker Compose |
 | `START_LOCAL_MOCK_TOOLS` | `0` | Auto-enabled in `agent/start.sh` when `MOCK_TOOLS_URL` is unset/localhost (single-container Render deploy) |
@@ -126,7 +126,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
 pip install -r agent/requirements.txt -r eval/requirements.txt pytest pytest-asyncio
 
-# Run all 42 tests (23 agent + 19 mock-tools)
+# Run all 46 tests (27 agent including 200-thread load tests + 19 mock-tools)
 pytest -v
 pytest mock-tools/tests -v
 ```
