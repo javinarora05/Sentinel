@@ -23,5 +23,18 @@ services:
         value: "100"
       - key: DEMO_RPM
         value: "15"
+      - key: LOGIN_RPM
+        value: "5"
+      - key: ALLOW_LIVE_DEMO
+        value: "0"
+      - key: ADVISOR_COOKIE_SECURE
+        value: "1"
+      # Ephemeral unless a Render Persistent Disk is mounted at /var/data
+      - key: SENTINEL_DB_PATH
+        value: /tmp/sentinel_cockpit.db
       - key: LLM_API_KEY
+        sync: false
+      - key: SENTINEL_ADVISOR_TOKEN
+        sync: false
+      - key: SENTINEL_SESSION_SECRET
         sync: false

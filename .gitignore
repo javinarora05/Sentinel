@@ -6,3 +6,11 @@ eval/outputs_unlabelled/
 .venv/
 node_modules/
 .pytest_cache/
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+test-results/
+playwright-report/

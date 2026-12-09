@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from .config import Settings
 from .llm_client import LLMClient
+from .storage import CockpitStorage
 from .models import (
     BookingOut,
     EscalationOut,
@@ -47,18 +48,104 @@ class CockpitRecord:
     edited_fields: dict[str, dict[str, Any]] = field(default_factory=dict)
     raw_mentioned_vehicle: Optional[str] = None
     raw_mentioned_slot: Optional[dict[str, str]] = None
+    crm_snapshot: Optional[dict[str, Any]] = None
+    audit_trail: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _build_crm_snapshot(customer: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if not customer:
+        return None
+    vehicles = []
+    for v in customer.get("vehicles", []):
+        vehicles.append(
+            {
+                "model": v.get("model"),
+                "reg_number": v.get("reg_number"),
+                "last_service_date": v.get("last_service_date"),
+                "insurance_expiry": v.get("insurance_expiry"),
+                "open_job": v.get("open_job"),
+            }
+        )
+    return {
+        "customer_id": customer.get("customer_id"),
+        "name": customer.get("name"),
+        "phones": list(customer.get("phones", [])),
+        "pending_payment_inr": customer.get("pending_payment_inr", 0),
+        "vehicles": vehicles,
+    }
 
 
 class SentinelPipeline:
-    def __init__(self, settings: Settings, llm: LLMClient, tools: ToolsClient):
+    def __init__(
+        self,
+        settings: Settings,
+        llm: LLMClient,
+        tools: ToolsClient,
+        storage: Optional[CockpitStorage] = None,
+    ):
         self.settings = settings
         self.llm = llm
         self.tools = tools
+        self.storage = storage
         self._locks: dict[str, asyncio.Lock] = {}
         self._ticket_cache: dict[str, TicketOut] = {}
         self.cockpit_records: dict[str, CockpitRecord] = {}
         self._order: list[str] = []
+        self.demo_records: dict[str, CockpitRecord] = {}
+        self._demo_order: list[str] = []
         self.duplicates_avoided: int = 0
+        self._load_persisted_records()
+
+    def _load_persisted_records(self) -> None:
+        if not self.storage:
+            return
+        for raw in self.storage.list_records():
+            tid = raw.get("ticket", {}).get("thread_id")
+            if not tid:
+                continue
+            try:
+                rec = CockpitRecord(
+                    thread=raw["thread"],
+                    ticket=raw["ticket"],
+                    summary=raw.get("summary", ""),
+                    why_quotes=raw.get("why_quotes", {}),
+                    tool_calls=int(raw.get("tool_calls", 0)),
+                    tool_retries=int(raw.get("tool_retries", 0)),
+                    tool_errors=list(raw.get("tool_errors", [])),
+                    latency_ms=int(raw.get("latency_ms", 0)),
+                    model_used=raw.get("model_used", ""),
+                    advisor_status=raw.get("advisor_status", "pending"),
+                    trace_id=raw.get("trace_id", ""),
+                    edited_fields=dict(raw.get("edited_fields", {})),
+                    raw_mentioned_vehicle=raw.get("raw_mentioned_vehicle"),
+                    raw_mentioned_slot=raw.get("raw_mentioned_slot"),
+                    crm_snapshot=raw.get("crm_snapshot"),
+                    audit_trail=list(raw.get("audit_trail", [])),
+                )
+                self.cockpit_records[tid] = rec
+                if tid not in self._order:
+                    self._order.append(tid)
+            except (KeyError, TypeError, ValueError):
+                continue
+
+    def persist_record(self, rec: CockpitRecord) -> None:
+        if not self.storage:
+            return
+        from dataclasses import asdict
+        tid = rec.ticket["thread_id"]
+        self.storage.upsert_record(tid, asdict(rec))
+
+    def record_audit(self, thread_id: str, action: str, actor: str, details: Optional[dict[str, Any]] = None) -> None:
+        rec = self.cockpit_records.get(thread_id)
+        entry = {"action": action, "actor": actor, "details": details or {}, "ts": round(time.time(), 3)}
+        if rec is not None:
+            rec.audit_trail.append(entry)
+            self.persist_record(rec)
+        if self.storage:
+            self.storage.append_audit(thread_id, action, actor, details)
+
+    def list_demo_records(self) -> list[CockpitRecord]:
+        return [self.demo_records[tid] for tid in reversed(self._demo_order) if tid in self.demo_records]
 
     def _get_lock(self, thread_id: str) -> asyncio.Lock:
         if thread_id not in self._locks:
@@ -153,6 +240,7 @@ class SentinelPipeline:
             t0,
             model_used or self.settings.llm_model,
             trace_id,
+            customer=customer,
         )
         return ticket
 
@@ -316,6 +404,7 @@ class SentinelPipeline:
                     trace_id,
                     raw_mentioned_vehicle=raw_mentioned_vehicle,
                     raw_mentioned_slot=raw_mentioned_slot,
+                    customer=customer,
                 )
                 return ticket
             except Exception as exc:
@@ -344,12 +433,13 @@ class SentinelPipeline:
         *,
         raw_mentioned_vehicle: Optional[str] = None,
         raw_mentioned_slot: Optional[dict[str, str]] = None,
+        customer: Optional[dict[str, Any]] = None,
     ) -> None:
         latency_ms = round((time.perf_counter() - t0) * 1000)
         self._ticket_cache[thread.thread_id] = ticket
         if thread.thread_id not in self.cockpit_records:
             self._order.append(thread.thread_id)
-        self.cockpit_records[thread.thread_id] = CockpitRecord(
+        rec = CockpitRecord(
             thread=thread.model_dump(),
             ticket=ticket.model_dump(),
             summary=summary,
@@ -363,7 +453,10 @@ class SentinelPipeline:
             trace_id=trace_id,
             raw_mentioned_vehicle=raw_mentioned_vehicle,
             raw_mentioned_slot=raw_mentioned_slot,
+            crm_snapshot=_build_crm_snapshot(customer),
         )
+        self.cockpit_records[thread.thread_id] = rec
+        self.persist_record(rec)
         logger.info(
             json.dumps(
                 {

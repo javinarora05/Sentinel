@@ -41,21 +41,26 @@ SalesInterestType = Literal["new_car", "exchange", "accessories", "extended_warr
 
 class ThreadMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: str
+    id: str = Field(min_length=1, max_length=128)
     channel: Literal["whatsapp", "sms"]
     sender: Literal["customer", "dealer"]
-    phone: str
-    ts: str
+    phone: str = Field(min_length=1, max_length=64)
+    ts: str = Field(min_length=1, max_length=64)
     type: Literal["text", "voice_note_transcript", "forwarded"]
-    text: str
+    text: str = Field(max_length=4000)
 
 
 class ThreadInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    thread_id: str
-    dealership: str
-    now: str
-    messages: list[ThreadMessage] = Field(min_length=1)
+    thread_id: str = Field(min_length=1, max_length=128)
+    dealership: str = Field(min_length=1, max_length=200)
+    now: str = Field(min_length=1, max_length=64)
+    messages: list[ThreadMessage] = Field(min_length=1, max_length=50)
+
+
+class AdvisorLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=256)
 
 
 class VehicleOut(BaseModel):
