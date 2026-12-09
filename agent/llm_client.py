@@ -251,7 +251,7 @@ class LLMClient:
             "Authorization": f"Bearer {self.settings.llm_api_key}",
             "Content-Type": "application/json",
         }
-        body = {
+        body: dict[str, Any] = {
             "model": model,
             "temperature": 0.0,
             "response_format": {"type": "json_object"},
@@ -260,6 +260,8 @@ class LLMClient:
                 {"role": "user", "content": user_prompt},
             ],
         }
+        if provider == "groq" and "gpt-oss" in model:
+            body["reasoning_effort"] = "low"
         resp = await self.client.post(base_url, headers=headers, json=body)
         if resp.status_code == 429:
             ra = _parse_retry_after(resp.headers.get("retry-after"))
