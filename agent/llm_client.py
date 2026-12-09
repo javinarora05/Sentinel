@@ -125,7 +125,10 @@ class AdaptiveModelPacer:
             now = time.monotonic()
             target = max(now, st.cooldown_until, st.next_allowed)
             wait = target - now
-            if has_fallback and wait > 1.5:
+            remaining = deadline - now
+            # Stay on the stronger primary model for short token-refill waits;
+            # spill over to fallback only when primary wait is long (>18s) or risks the deadline.
+            if has_fallback and wait > 0 and (wait > 18.0 or (now + wait) >= (deadline - 15.0)):
                 return False
             if (now + wait) >= (deadline - 0.5):
                 raise BudgetExhaustedError(
@@ -295,7 +298,7 @@ class LLMClient:
                     last_err = exc
                     wait_s = await self._pacer.on_rate_limit(model, exc.retry_after, exc.headers)
                     remaining = deadline - time.monotonic()
-                    if has_fallback and (attempt >= 1 or wait_s > min(4.0, remaining - 2.0)):
+                    if has_fallback and (attempt >= 1 or wait_s > min(15.0, remaining - 12.0)):
                         switch_model = True
                     elif wait_s >= remaining - 0.8:
                         raise BudgetExhaustedError(f"429 backoff ({wait_s:.1f}s) exceeds remaining budget") from exc

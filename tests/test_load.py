@@ -61,8 +61,20 @@ async def test_adaptive_pacer_routes_to_fallback_on_low_token_header():
             "x-ratelimit-reset-tokens": "5s",
         },
     )
-    ready = await pacer.acquire("primary-m", deadline=time.monotonic() + 30.0, has_fallback=True)
-    assert ready is False
+    # Tight deadline (10s) -> routes immediately to fallback instead of risking budget
+    ready_tight = await pacer.acquire("primary-m", deadline=time.monotonic() + 10.0, has_fallback=True)
+    assert ready_tight is False
+    # Generous deadline (60s) with short 0.1s reset -> waits briefly on stronger primary
+    await pacer.on_success(
+        "short-m",
+        {
+            "x-ratelimit-remaining-requests": "900",
+            "x-ratelimit-remaining-tokens": "900",
+            "x-ratelimit-reset-tokens": "0.1s",
+        },
+    )
+    ready_short = await pacer.acquire("short-m", deadline=time.monotonic() + 60.0, has_fallback=True)
+    assert ready_short is True
 
 
 @pytest.mark.asyncio
