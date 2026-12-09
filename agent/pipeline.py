@@ -45,6 +45,8 @@ class CockpitRecord:
     advisor_status: str = "pending"  # "pending" | "approved" | "handed_over"
     trace_id: str = ""
     edited_fields: dict[str, dict[str, Any]] = field(default_factory=dict)
+    raw_mentioned_vehicle: Optional[str] = None
+    raw_mentioned_slot: Optional[dict[str, str]] = None
 
 
 class SentinelPipeline:
@@ -247,6 +249,9 @@ class SentinelPipeline:
                     )
 
                 cid, vehicle_out, cleaned = apply_rules(ext, prep, customer)
+                raw_veh_parts = [p for p in (ext.vehicle_model, ext.vehicle_reg_number) if p]
+                raw_mentioned_vehicle = " ".join(raw_veh_parts) if raw_veh_parts else None
+                raw_mentioned_slot = ext.requested_slot.model_dump() if ext.requested_slot else None
                 needs_human = cleaned.needs_human
                 summary = cleaned.ticket_summary or f"{cleaned.intent} ({cleaned.issue_category})"
 
@@ -309,6 +314,8 @@ class SentinelPipeline:
                     t0,
                     model_used,
                     trace_id,
+                    raw_mentioned_vehicle=raw_mentioned_vehicle,
+                    raw_mentioned_slot=raw_mentioned_slot,
                 )
                 return ticket
             except Exception as exc:
@@ -334,6 +341,9 @@ class SentinelPipeline:
         t0: float,
         model_used: str,
         trace_id: str,
+        *,
+        raw_mentioned_vehicle: Optional[str] = None,
+        raw_mentioned_slot: Optional[dict[str, str]] = None,
     ) -> None:
         latency_ms = round((time.perf_counter() - t0) * 1000)
         self._ticket_cache[thread.thread_id] = ticket
@@ -351,6 +361,8 @@ class SentinelPipeline:
             model_used=model_used,
             advisor_status="handed_over" if ticket.needs_human or ticket.escalation.escalate else "pending",
             trace_id=trace_id,
+            raw_mentioned_vehicle=raw_mentioned_vehicle,
+            raw_mentioned_slot=raw_mentioned_slot,
         )
         logger.info(
             json.dumps(

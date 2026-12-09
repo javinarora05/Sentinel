@@ -85,7 +85,7 @@ def create_app() -> FastAPI:
         except Exception:
             return await pipeline.degrade_ticket(thread)
 
-    @app.post("/api/demo/process", response_model=TicketOut)
+    @app.post("/api/demo/process")
     async def demo_process(request: Request):
         client_ip = request.client.host if request.client else "unknown"
         if not demo_limiter.allow(client_ip):
@@ -102,9 +102,19 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=422, detail=f"Invalid thread payload: {exc}")
 
         try:
-            return await pipeline.process_thread(thread)
+            ticket = await pipeline.process_thread(thread)
         except Exception:
-            return await pipeline.degrade_ticket(thread)
+            ticket = await pipeline.degrade_ticket(thread)
+
+        rec = pipeline.cockpit_records.get(thread.thread_id)
+        out = ticket.model_dump()
+        if rec:
+            out["demo_context"] = {
+                "mentioned_vehicle": rec.raw_mentioned_vehicle,
+                "mentioned_slot": rec.raw_mentioned_slot,
+                "summary": rec.summary,
+            }
+        return out
 
     @app.get("/api/tickets")
     async def list_tickets():
