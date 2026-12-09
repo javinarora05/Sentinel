@@ -74,12 +74,12 @@ def test_tickets_summary_and_advisor_edit_diff(monkeypatch):
     monkeypatch.setattr(app.state.pipeline.tools, "create_ticket", fake_create_ticket)
     client = TestClient(app)
 
-    # Replay without LLM key -> deterministic_no_key mode
+    # Replay without LLM key -> precomputed_demo_cache (or deterministic_no_key)
     r_rep = client.post("/api/demo/replay?count=2")
     assert r_rep.status_code == 200
     rep_data = r_rep.json()
     assert rep_data["replayed"] == 2
-    assert rep_data["mode"] == "deterministic_no_key"
+    assert rep_data["mode"] in ("precomputed_demo_cache", "deterministic_no_key")
 
     r_list = client.get("/api/tickets")
     assert r_list.status_code == 200

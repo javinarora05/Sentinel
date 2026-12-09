@@ -181,7 +181,31 @@ def create_app() -> FastAPI:
             return {"replayed": 0, "thread_ids": [], "mode": "empty"}
         files = sorted(demo_dir.glob("*.json"))[: max(1, min(count, 10))]
         replayed = []
-        mode = "live_llm" if settings.llm_api_key else "deterministic_no_key"
+        mode = "live_llm" if (settings.llm_api_key or settings.llm_provider == "ollama") else "precomputed_demo_cache"
+        cache_file = Path(__file__).parent / "demo_cache.json"
+        if mode == "precomputed_demo_cache" and cache_file.exists():
+            from .pipeline import CockpitRecord
+            cache_data = json.loads(cache_file.read_text(encoding="utf-8"))
+            for tid, entry in list(cache_data.items())[: max(1, min(count, 10))]:
+                t_obj = entry["ticket"]
+                pipeline.cockpit_records[tid] = CockpitRecord(
+                    thread=entry["thread"],
+                    ticket=t_obj,
+                    summary=f"{t_obj['intent']} ({t_obj['issue_category']})",
+                    why_quotes={e: e for e in t_obj.get("sales_lead", {}).get("evidence", [])},
+                    tool_calls=2,
+                    tool_retries=0,
+                    tool_errors=[],
+                    latency_ms=int(entry.get("latency_ms", 0)),
+                    model_used="precomputed-eval-sample",
+                    advisor_status="handed_over" if t_obj["needs_human"] or t_obj["escalation"]["escalate"] else "pending",
+                    trace_id="demo-cache",
+                )
+                if tid not in pipeline._order:
+                    pipeline._order.append(tid)
+                replayed.append(tid)
+            return {"replayed": len(replayed), "thread_ids": replayed, "mode": mode}
+
         for p in files:
             thread = ThreadInput.model_validate(json.loads(p.read_text(encoding="utf-8")))
             if settings.llm_api_key or settings.llm_provider == "ollama":

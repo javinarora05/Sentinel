@@ -1,0 +1,16 @@
+{
+  "thread_id": "D038",
+  "dealership": "Sharma Motors Service, Bengaluru",
+  "now": "2027-01-15T20:05:00+05:30",
+  "messages": [
+    {
+      "id": "m1",
+      "channel": "whatsapp",
+      "sender": "customer",
+      "phone": "+917809436097",
+      "ts": "2027-01-15T20:01:00+05:30",
+      "type": "text",
+      "text": "Verna battery seems weak, cranks really slow in the mornings. Can I bring it in tmrw 9am? Also what's the price of a new battery, do you stock Amaron?"
+    }
+  ]
+}
