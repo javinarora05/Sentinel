@@ -1,0 +1,43 @@
+{
+  "thread_id": "D053",
+  "dealership": "Sharma Motors Service, Bengaluru",
+  "now": "2027-01-15T10:15:00+05:30",
+  "messages": [
+    {
+      "id": "m1",
+      "channel": "whatsapp",
+      "sender": "customer",
+      "phone": "+917732157656",
+      "ts": "2027-01-15T10:05:00+05:30",
+      "type": "text",
+      "text": "Punch ki service 20 ko hai, usko 21 kar do dopahar mein"
+    },
+    {
+      "id": "m2",
+      "channel": "whatsapp",
+      "sender": "dealer",
+      "phone": "+917732157656",
+      "ts": "2027-01-15T10:09:00+05:30",
+      "type": "text",
+      "text": "Done sir, 21 Jan afternoon."
+    },
+    {
+      "id": "m3",
+      "channel": "whatsapp",
+      "sender": "customer",
+      "phone": "+917732157656",
+      "ts": "2027-01-15T10:12:00+05:30",
+      "type": "text",
+      "text": "👍 aur Punch ke liye alloy wheels aur seat covers ka rate bhej dena, lagwana hai"
+    },
+    {
+      "id": "m4",
+      "channel": "whatsapp",
+      "sender": "dealer",
+      "phone": "+917732157656",
+      "ts": "2027-01-15T10:14:00+05:30",
+      "type": "text",
+      "text": "Sure sir, accessories team will WhatsApp you the price list."
+    }
+  ]
+}

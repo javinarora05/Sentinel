@@ -1,0 +1,43 @@
+{
+  "thread_id": "D001",
+  "dealership": "Sharma Motors Service, Bengaluru",
+  "now": "2027-01-13T21:10:00+05:30",
+  "messages": [
+    {
+      "id": "m1",
+      "channel": "whatsapp",
+      "sender": "customer",
+      "phone": "+918928043132",
+      "ts": "2027-01-13T19:02:00+05:30",
+      "type": "text",
+      "text": "Hi, I'd like to get my Dzire serviced this Saturday. Morning would be ideal."
+    },
+    {
+      "id": "m2",
+      "channel": "sms",
+      "sender": "dealer",
+      "phone": "+918928043132",
+      "ts": "2027-01-13T19:25:00+05:30",
+      "type": "text",
+      "text": "Dear Customer, Sat 16-Jan morning is fully booked. Afternoon or Mon 18-Jan morning available. - Sharma Motors Service"
+    },
+    {
+      "id": "m3",
+      "channel": "whatsapp",
+      "sender": "customer",
+      "phone": "+918928043132",
+      "ts": "2027-01-13T21:04:00+05:30",
+      "type": "text",
+      "text": "Saturday afternoon is fine then. I'll come around 2."
+    },
+    {
+      "id": "m4",
+      "channel": "whatsapp",
+      "sender": "dealer",
+      "phone": "+918928043132",
+      "ts": "2027-01-13T21:08:00+05:30",
+      "type": "text",
+      "text": "Noted sir, Saturday 16th afternoon. See you at 2."
+    }
+  ]
+}

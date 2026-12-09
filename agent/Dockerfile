@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir -r /app/agent/requirements.txt
 
 COPY schema /app/schema
 COPY agent /app/agent
+COPY results.json* README.md /app/
 
 EXPOSE 8000
 

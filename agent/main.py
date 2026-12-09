@@ -30,6 +30,7 @@ from .tools_client import ToolsClient
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 _STATIC_DIR = Path(__file__).parent / "static"
+_DEMO_DIR = Path(__file__).parent / "demo_threads"
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -155,19 +156,16 @@ def create_app() -> FastAPI:
         }
 
     @app.post("/api/demo/replay")
-    async def demo_replay(count: int = 5):
-        threads_dir = _REPO_ROOT / "dev" / "labelled" / "threads"
-        if not threads_dir.exists():
-            return {"replayed": 0, "tickets": []}
-        sample_ids = ["D001", "D014", "D028", "D040", "D046", "D053"][: max(1, min(count, 10))]
+    async def demo_replay(count: int = 6):
+        demo_dir = _DEMO_DIR if _DEMO_DIR.exists() else (_REPO_ROOT / "dev" / "labelled" / "threads")
+        if not demo_dir.exists():
+            return {"replayed": 0, "thread_ids": []}
+        files = sorted(demo_dir.glob("*.json"))[: max(1, min(count, 10))]
         replayed = []
-        for tid in sample_ids:
-            p = threads_dir / f"{tid}.json"
-            if not p.exists():
-                continue
+        for p in files:
             thread = ThreadInput.model_validate(json.loads(p.read_text(encoding="utf-8")))
             await pipeline.process_thread(thread)
-            replayed.append(tid)
+            replayed.append(thread.thread_id)
         return {"replayed": len(replayed), "thread_ids": replayed}
 
     @app.get("/app", response_class=HTMLResponse)
