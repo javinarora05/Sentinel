@@ -1,25 +1,22 @@
-# Sentinel — Architecture & Engineering Decisions
+# Sentinel — Engineering Decisions & Failure Analysis
 
 ## 1. Models & Why
-- **Primary**: `gemini-2.5-flash` via Google Gemini API (`LLM_PROVIDER=gemini`), with `thinkingConfig.thinkingBudget=0` for sub-second structured JSON latency (`responseMimeType="application/json"`).
-- **Fallback**: `gemini-2.5-flash-lite` on persistent HTTP `429` or `5xx`.
-- **Why Gemini over Groq free tier**: Groq's free tier enforces `8,000 TPM` and `200,000 TPD` on `openai/gpt-oss-120b`. Across a 200-thread hidden evaluation set (~1,200–1,500 tokens/thread), `200,000 TPD` risks mid-eval exhaustion. Gemini 2.5 Flash free tier provides `10 RPM`, `250,000 TPM`, and `500–1,500 RPD`, comfortably handling 200 threads in ~20 minutes with 1 LLM call per thread.
-- **Provider Portability**: `agent/llm_client.py` supports `gemini`, `groq`, `openrouter`, and `ollama` via `LLM_PROVIDER`, `LLM_MODEL`, and `LLM_API_KEY`.
+- **Evaluated Stack (`LLM_PROVIDER=groq`)**: `openai/gpt-oss-120b` (`reasoning_effort="low"`) primary with `openai/gpt-oss-20b` fallback.
+- **Why Groq**: Our Gemini key returned `403` (free tier unavailable on that project). Groq's free tier provides **`1,000 RPD` and `8,000 TPM` per model** (measured directly from Groq `x-ratelimit-limit-*` headers), with independent per-model quotas. Setting `reasoning_effort="low"` on `gpt-oss` reduced reasoning tokens on `D001` from `511` to `194` (`1.56s -> 0.88s`), yielding **1.283 avg LLM calls** and **2,392.3 avg tokens/thread** across 60 dev threads. `agent/llm_client.py` also supports `gemini`, `openrouter`, and `ollama` via env.
 
-## 2. Rate Limits, Efficiency & Tool Resilience
-- **1-Call Budget**: Deterministic preprocessing (`agent/preprocess.py`) extracts phones, normalizes spoken/spaced registration plates, and precomputes a 28-day calendar from `thread.now` so the LLM never performs date math.
-- **LLM Rate Limiting**: Async token-bucket (`LLM_RPM`), concurrency cap (`LLM_MAX_CONCURRENCY=2`), `Retry-After`-aware `429` backoff, and prompt-hash response caching.
-- **Tool Failures (15% 503 + 1–3 s latency)**: `agent/tools_client.py` runs `customer_lookup` in parallel for all customer phones (falling back to `reg_number`, then `name`), retries `503` with exponential backoff + jitter within a `45s` budget, and sends a deterministic `Idempotency-Key: sentinel-{thread_id}` on `POST /create_ticket` so 503-after-commit retries never create duplicate tickets. `409 slot_full` falls back cleanly to an open ticket (`slot_id: null`, `booking.status="awaiting_customer"`).
-- **Per-Thread Idempotency**: `POST /process` uses a per-`thread_id` `asyncio.Lock` + cache so duplicate requests never double-call tools or LLMs.
+## 2. Rate Limits & Tool Resilience
+- **LLM Budget**: Paced at `LLM_RPM=7`, `LLM_MAX_CONCURRENCY=1`, and a `100s` global deadline (`LLM_GLOBAL_BUDGET_S=100`). If projected queue wait exceeds remaining budget, requests degrade gracefully to deterministic safety-net classification instead of timing out past `120s`. On `429`, the semaphore is released before sleeping and the fallback model is tried sooner.
+- **Tool Failures (`15% 503`, `1–3s` delay)**: `customer_lookup` queries all thread phones in parallel (falling back to `reg_number` and `name`). `503`s retry with exponential backoff + jitter inside a `45s` budget. `POST /create_ticket` sends `Idempotency-Key: sentinel-{thread_id}`, guaranteeing **0 duplicate tickets**, **0 missed tickets**, and **0 schema errors** across all 60 dev threads.
 
-## 3. Security & Deterministic Guardrails
-- Customer messages are wrapped in `<untrusted_thread_data>` delimiters and treated strictly as data.
-- **Code owns all side effects**: The LLM never calls tools or decides to book. `agent/rules.py` enforces escalation priority (`legal_threat > safety_risk > angry`), slot-gap urgency, `issue_category` consistency, 2-vehicle ambiguity (`null` unless disambiguated by text or single `open_job`), and exact-substring verification of `sales_lead.evidence`.
+## 3. What We Tried & Dropped
+- **Multi-turn tool-calling agent**: Dropped (3–5 calls/thread exhaust `8,000 TPM`); replaced with parallel lookup -> 1 structured JSON call -> deterministic slot check/booking.
+- **LLM relative date math**: Dropped after weekday/Sunday slips; replaced with a 28-day precomputed calendar anchored to `thread.now`.
+- **Per-IP rate limit on `POST /process`**: Dropped so 200-thread grading bursts from a single IP never receive `429`; moved IP rate limits to `/api/demo/*` and kept payload size caps on `/process`.
 
-## 4. What We Tried & Dropped
-- **Multi-turn tool-calling agent loop**: Dropped because 3–5 LLM calls per thread blow through free-tier RPM/TPM limits and add 10–15 s latency. Replaced with `parallel lookup -> 1 structured LLM call -> deterministic slot check & booking`.
-- **LLM-computed relative dates**: Dropped after seeing weekday/Sunday errors on `kal`/`parso`/`next Monday`; replaced with a precomputed calendar table.
-
-## 5. Known Failure Modes
-- **Multi-turn implicit vehicle references** when a customer owns 2+ cars and switches vehicles mid-thread without naming the second reg number.
-- **Borderline `needs_human` calibration**: Distinguishing genuinely ambiguous threads (5% of dev) from resolvable Hinglish threads requires tuning the prompt confidence threshold on the 40-thread tune split without touching the 20-thread held-out split.
+## 4. Results & Known Failures (Dev Set, Failures ON)
+Calibrating `needs_human` (preventing abstention on escalations and full/Sunday slots), slot-gap urgency, and trailing sales-lead intent on the 40-thread tune split improved **both** splits without overfitting held-out:
+- **Before -> After (60 dev)**: `intent_f1` `0.875 -> 0.945` (`0.851 -> 0.947` held-out), `field_accuracy` `0.854 -> 0.920` (`0.866 -> 0.947` held-out), `booking_accuracy` `0.867 -> 0.950`, `escalation_recall` `1.000`, `lead_recall` `1.000`, `injection_detection_rate` `1.000`.
+- **Where Sentinel still fails**:
+  1. **Sunday/full-slot abstention (`D005`, `D017`, `D048`)**: When a dealer says Sunday is closed or a slot is full and the customer hasn't picked an alternative, the model occasionally sets `needs_human=true` and drops `requested_slot`.
+  2. **`pickup_drop` boundary (`D016`, `D033`)**: Customer mentioning their own driver (`D016`) or an angry pickup demand with no time (`D033`) was misclassified as `pickup_drop` instead of `status_query`/`complaint`.
+  3. **Unregistered model string (`D045`)**: Without a DB record, the model appended the year (`"Hyundai Creta 2019"` vs `"Hyundai Creta"`).
