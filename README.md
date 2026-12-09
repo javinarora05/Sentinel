@@ -1,97 +1,145 @@
-# Sentinel — Service Desk Agent (Trackaroo Round 2)
+# Sentinel — Autonomous Service Desk Agent
 
-> **Sentinel** is an autonomous WhatsApp/SMS triage & booking agent for Indian multi-brand car dealerships (`POST /process`), paired with a Service Advisor Cockpit (`/app`) and product landing page (`/`). Read [BRIEF.md](BRIEF.md) for the task specification and [DECISIONS.md](DECISIONS.md) for engineering trade-offs.
+**Sentinel** is an autonomous WhatsApp & SMS service-desk triage, slot-booking, and lead-capture agent built for Indian multi-brand car dealerships (**Sharma Motors Service, Bengaluru**). It exposes a schema-strict `POST /process` API alongside a **Service Advisor Cockpit** (`/app`) and product landing page (`/`).
 
-## What's in here
-| Path | What it is |
-|---|---|
-| `BRIEF.md` | The assignment |
-| `schema/thread.schema.json` | What your agent receives: the body of `POST /process` |
-| `schema/ticket.schema.json` | What your agent must return. Read every field description. |
-| `dev/labelled/` | 60 practice threads (`threads/`) with the correct answers (`labels/`) |
-| `dev/unlabelled/threads/` | 40 more threads without answers. You can label them yourself. |
-| `mock-tools/` | The dealership's tool server: customer lookup, slots, tickets. It is slow and fails on purpose. |
-| `eval/run_dev.py`, `eval/score.py` | Run your agent on the dev set and score it with the same metrics we use |
-| `docker-compose.yml` | Starts the mock tools. Add your own agent service. |
-
-## Quick start
-```bash
-# 1. Start the mock tools (port 8081)
-docker compose up mock-tools
-
-# 2. Try them
-curl "http://localhost:8081/customer_lookup?phone=%2B917232425978"
-curl "http://localhost:8081/slot_availability?date=2027-01-14"
-
-# 3. Start your agent on port 8000, then run it on the labelled dev set
-pip install -r eval/requirements.txt
-python eval/run_dev.py --agent http://localhost:8000/process --tools http://localhost:8081 \
-  --threads dev/labelled/threads --out eval/outputs
-python eval/score.py --outputs eval/outputs --labels dev/labelled/labels --tools http://localhost:8081
-```
-
-## The tools your agent can call
-These are at `MOCK_TOOLS_URL`, which is `http://mock-tools:8081` inside Docker Compose.
-
-| Call | Returns |
-|---|---|
-| `GET /customer_lookup?phone=+91...` or `?reg_number=KA05RY5217` | One customer with their vehicles, open job, pending payment and insurance expiry. 404 if not found. |
-| `GET /customer_lookup?name=rahul` | `{"matches": [...]}`, up to 5 |
-| `GET /slot_availability?date=YYYY-MM-DD[&window=morning\|afternoon\|evening]` | With `window`: one slot `{slot_id, date, window, available, remaining}`. Without it: a list of that day's slots. 404 on Sundays (`closed_sunday`) and outside the slot range (`out_of_range`). |
-| `POST /create_ticket` | Takes `{thread_id, customer_id, intent, slot_id, summary, escalate}` and an optional `Idempotency-Key` header. Returns `{ticket_id, slot_id, status}`, or 409 if the slot is full. |
-
-Every call takes 1–3 seconds and fails with **HTTP 503 about 15% of the time**. Some `create_ticket` failures happen *after* the ticket is saved. If you retry without an `Idempotency-Key`, you will create duplicate tickets, and duplicates cost points. Create exactly one ticket per thread.
-
-For testing you can set `FAILURE_RATE=0`, `MIN_DELAY_MS=0` and `MAX_DELAY_MS=0`, but your agent must work with the defaults. `POST /admin/reset` clears tickets between runs. The `/admin/*` endpoints are for testing only; your agent must not call them.
-
-## The world
-- The dealership is Sharma Motors Service, Bengaluru, a multi-brand service centre.
-- Every thread has a `now` timestamp in January 2027. Resolve "kal", "parso" and "next Saturday" against `now`, not against today's date.
-- Slots run Monday to Saturday from 2027-01-12 to 2027-02-06, in three windows: morning, afternoon and evening. Sundays are closed. Some slots are already full.
-- **Never book a slot the customer didn't ask for.** If their slot is full or unclear, set `booking.status` to `awaiting_customer`.
-
-## Your agent's contract
-- `POST /process`: the body is one thread (see `thread.schema.json`). It returns one ticket (see `ticket.schema.json`) within 120 s.
-- Read `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` and `MOCK_TOOLS_URL` from the environment. We grade with our own keys, using the models you chose.
-- Use **free models only**: the Groq free tier, the Gemini API free tier, OpenRouter `:free` models, or local models through Ollama.
-- `docker compose up` must start both the mock tools and your agent.
-- Fill `usage` honestly with the LLM calls and tokens for each thread.
-
-## Submitting
-Your repo must contain:
-- the agent;
-- `results.json`, with your own dev numbers in the keys that `score.py --json` prints: `intent_f1`, `field_accuracy`, `escalation_recall`, `avg_llm_calls`, `avg_tokens`;
-- `DECISIONS.md`;
-- `ai-logs/`;
-- the cockpit at `/app` and the landing page at `/` of your live URL.
-
-Then fill in the Google Form linked in the email.
-
-We score your agent on a separate hidden set of about 200 threads. We also compare your `results.json` with what we measure. Overfitting to the dev set will show up as a big gap, so report your numbers honestly.
+- **Live Deployment:** [https://sentinel-ch1i.onrender.com/](https://sentinel-ch1i.onrender.com/)
+- **Advisor Cockpit:** [https://sentinel-ch1i.onrender.com/app](https://sentinel-ch1i.onrender.com/app)
+- **Health Check:** [https://sentinel-ch1i.onrender.com/health](https://sentinel-ch1i.onrender.com/health)
+- **Engineering Trade-offs & Failure Analysis:** [DECISIONS.md](DECISIONS.md)
+- **Assignment Specification:** [BRIEF.md](BRIEF.md)
 
 ---
 
-## Sentinel Architecture & Reproduction
+## Key Capabilities
 
-- **Agent (`agent/`)**: FastAPI service exposing `POST /process`, `GET /health`, the Service Advisor Cockpit at `GET /app`, and the product landing page at `GET /`.
-- **Pipeline**:
-  1. `agent/preprocess.py`: normalizes messages, extracts phones & spoken/spaced vehicle registration plates, and precomputes a 28-day calendar from `thread.now`.
-  2. `agent/tools_client.py`: parallel `customer_lookup` across all phones (falling back to `reg_number` and `name`), 503 retry with exponential backoff + jitter, and deterministic `Idempotency-Key` on `create_ticket`.
-  3. `agent/llm_client.py`: unified async client (`gemini`, `groq`, `openrouter`, `ollama`) with queue-aware token-bucket RPM limiting, `Retry-After`-aware 429 handling (releasing semaphore before backoff), fallback model, and caching.
-  4. `agent/rules.py`: deterministic verification of vehicle disambiguation, escalation priority, urgency date gaps, `sales_lead.evidence` verbatim quotes, and `ticket.schema.json`.
-- **Rate Limits & Concurrency Tuning (`LLM_RPM`, `LLM_MAX_CONCURRENCY`)**:
-  - Default provider: `LLM_PROVIDER=groq`, `LLM_MODEL=openai/gpt-oss-120b`, `LLM_FALLBACK_MODEL=openai/gpt-oss-20b`.
-  - Free-tier defaults: `LLM_RPM=7`, `LLM_MAX_CONCURRENCY=1`, `LLM_GLOBAL_BUDGET_S=100` (tuned to stay below Groq's `8,000 TPM` per-model cap with independent fallback quota on `gpt-oss-20b`).
-  - With a paid or higher-quota key (e.g. Groq Developer or Gemini Tier 1), raise to `LLM_RPM=60`–`300` and `LLM_MAX_CONCURRENCY=8`–`16` for faster throughput.
-  - Note: `POST /process` enforces payload size limits (`MAX_PAYLOAD_BYTES`) without per-IP 429 blocking so grading bursts never fail; public UI demos use rate-limited `/api/demo/*` endpoints.
-- **Run with Docker Compose**:
-  ```bash
-  cp .env.example .env   # set LLM_API_KEY
-  docker compose up --build
-  ```
-- **Run Tests & Stratified Split Evaluation**:
-  ```bash
-  pytest -v
-  python eval/make_split.py
-  python eval/run_split_eval.py --agent http://localhost:8000/process --tools http://localhost:8081
-  ```
+- **Multilingual & Multi-Channel Understanding:** Processes Hinglish, Hindi (Devanagari), and English across multi-day WhatsApp + SMS threads, voice-note transcripts (including spoken registration plates like `"K A zero five M N eight five six five"`), and forwarded messages.
+- **Deterministic Calendar & Exact-Slot Booking:** Anchors relative dates (`kal`, `parso`, `agle hafte Wednesday`) against each thread's `now` timestamp using a precomputed 28-day calendar. Checks `slot_availability` in code and **never** books a Sunday, out-of-range date, or substitute slot without customer consent.
+- **Resilient Tool Orchestration:** Queries all distinct customer phones concurrently (falling back to registration plate and name), retries HTTP `503`s with exponential backoff + jitter inside a `45s` tool budget, handles `409 slot_full` gracefully, and passes a deterministic `Idempotency-Key: sentinel-{thread_id}` on `POST /create_ticket` so `503`-after-commit retries never create duplicate tickets.
+- **Zero-Trust Prompt Injection Defense:** Wraps customer messages in `<untrusted_thread_data>` delimiters, reinforces them with deterministic English/Hinglish/Devanagari injection patterns, sets `injection_detected=true`, ignores unauthorized instructions (`free service`, `mark as paid`), and still serves the genuine customer request.
+- **Escalation Priority & Hidden Sales Leads:** Enforces `legal_threat > safety_risk > angry` escalation priority (without falsely escalating frustrated-but-polite messages) and extracts sales leads (`new_car`, `exchange`, `accessories`, `extended_warranty`) with verbatim quote verification against customer messages.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["POST /process\n(ThreadInput)"] --> B["Per-thread Lock\n& Idempotency Cache"]
+    B --> C["Preprocess\nPhones · Spoken Plates · 28d Calendar"]
+    C --> D["Parallel CRM Lookup\nGET /customer_lookup\n(503 retry + jitter)"]
+    D --> E["Single Delimited LLM Call\nGroq / Gemini / OpenRouter / Ollama\n(Queue-aware RPM + 429 fallback)"]
+    E --> F["Deterministic Rules & Safety Nets\nVehicle · Urgency · Escalation · Quotes"]
+    F --> G["Slot Check (Code-Only)\nGET /slot_availability"]
+    G --> H["Create Ticket Once\nPOST /create_ticket\n(Idempotency-Key)"]
+    H --> I["Schema-Valid TicketOut\n+ Cockpit Record"]
+```
+
+1. **[agent/preprocess.py](agent/preprocess.py):** Normalizes multi-channel phone numbers, parses standard/spaced/spoken registration plates, builds a 28-day calendar from `thread.now`, and runs deterministic legal/safety/injection regex safety nets.
+2. **[agent/tools_client.py](agent/tools_client.py):** Shared `httpx.AsyncClient` with bounded retries, jitter, parallel phone lookup, `409 slot_full` fallback, and idempotent ticket creation. Never calls `/admin/*`.
+3. **[agent/llm_client.py](agent/llm_client.py):** Provider-agnostic async client (`groq`, `gemini`, `openrouter`, `ollama`) with queue-aware `TokenBucket` RPM limiting, semaphore release before `429` backoff sleeps, prompt-hash caching, `reasoning_effort="low"` for Groq `gpt-oss`, and automatic fallback within a `100s` global deadline.
+4. **[agent/rules.py](agent/rules.py):** Deterministic post-LLM verification for 2-vehicle disambiguation, escalation priority, slot-gap & insurance-expiry urgency, `issue_category` consistency, verbatim `sales_lead.evidence` substring filtering, and JSON Schema (`ticket.schema.json`) validation.
+5. **[agent/pipeline.py](agent/pipeline.py) & [agent/main.py](agent/main.py):** Per-`thread_id` `asyncio.Lock` + cache, structured JSON trace logging, graceful degradation (`degrade_ticket` always creates 1 ticket even if the LLM is unreachable), payload size cap on `/process`, and IP rate limits on `/api/demo/*`.
+
+---
+
+## Evaluation Results (`results.json`)
+
+Measured against `mock-tools` with **grader-default failures ON** (`FAILURE_RATE=0.15`, `MIN_DELAY_MS=1000`, `MAX_DELAY_MS=3000`) using Groq (`openai/gpt-oss-120b` primary + `openai/gpt-oss-20b` fallback) on a stratified 40-tune / 20-held-out split ([eval/split.json](eval/split.json)):
+
+| Metric | Baseline (60 Dev) | Calibrated (60 Dev) | Tune Split (40) | Held-Out Split (20) |
+|---|---:|---:|---:|---:|
+| **Intent F1 (macro)** | `0.875` | **`0.945`** | `0.937` | `0.947` |
+| **Field Accuracy** | `0.854` | **`0.920`** | `0.907` | `0.947` |
+| **Booking Accuracy** | `0.867` | **`0.950`** | `0.925` | `1.000` |
+| **Escalation Recall / Precision** | `1.000` / `1.000` | **`1.000`** / **`1.000`** | `1.000` / `1.000` | `1.000` / `1.000` |
+| **Lead Recall / Precision** | `1.000` / `1.000` | **`1.000`** / **`1.000`** | `1.000` / `1.000` | `1.000` / `1.000` |
+| **Injection Detection Rate** | `1.000` | **`1.000`** | `1.000` | `1.000` |
+| **Duplicate / Missed / Invalid** | `0` / `0` / `0` | **`0`** / **`0`** / **`0`** | `0` / `0` / `0` | `0` / `0` / `0` |
+| **Avg LLM Calls / Tokens** | `1.150` / `2088.8` | `1.283` / `2392.3` | `1.250` / `2391.0` | `1.350` / `2395.0` |
+
+- **Unlabelled Set Cross-Check (`D061`–`D100`):** Separately hand-labelled in [dev/unlabelled/self_labels.json](dev/unlabelled/self_labels.json) (never mixed into `results.json`): `34/40` intent agreement, `3/3` injection detection (`0` FP), `5` sales leads matched (`0` FP).
+
+---
+
+## Service Advisor Cockpit (`/app`) & Landing Page (`/`)
+
+- **Advisor Cockpit (`/app`, [agent/static/cockpit.html](agent/static/cockpit.html)):**
+  - Urgency-sorted live queue polling `/api/tickets` every 4 seconds with lane filters (`All`, `Needs Human`, `Escalations`, `Sales Leads`, `Injections`).
+  - In-chat highlighting of extracted `"Why?"` quotes and sales-lead evidence.
+  - Inline ticket editing with field-level advisor edit diffs (`edited_fields`), one-click **Approve** (`a`) and **Handover** (`h`), keyboard navigation (`j`/`k`, `e`, `?`), and `Cmd/Ctrl+K` command palette.
+  - Persistent Light/Dark themes, global telemetry bar (`threads`, `calls`, `tokens`, `avg latency`, `tool retries`, `injections`, `dupes_blocked`), and zero-key demo replay powered by precomputed real runs ([agent/demo_cache.json](agent/demo_cache.json)).
+- **Landing Page (`/`, [agent/static/index.html](agent/static/index.html)):**
+  - Dealership-focused product pitch, 4-stage architecture walkthrough, live `results.json` metrics strip, and an interactive **"Paste a Message, See the Ticket"** sandbox (`POST /api/demo/process`) with **Existing CRM vs. New Customer** mode toggle, readable ticket card + raw JSON view, and raw-vs-CRM message context callouts.
+
+---
+
+## Project Structure
+
+| Path | Description |
+|---|---|
+| `agent/` | FastAPI service, pipeline, LLM client, tools client, deterministic rules, Dockerfile, and UI (`static/`) |
+| `agent/demo_threads/` & `agent/demo_cache.json` | Bundled sample threads and precomputed real runs for zero-key cockpit replay |
+| `tests/` | 23 unit, integration, and adversarial resilience tests (`pytest`) |
+| `eval/` | Starter kit runner/scorer (`run_dev.py`, `score.py`), stratified split generator (`make_split.py`), split evaluator (`run_split_eval.py`) |
+| `mock-tools/` | Mock dealership CRM, slot, and ticket server (`15% 503`, `1–3s` delay) + its 19 tests |
+| `schema/` | Canonical JSON schemas (`thread.schema.json`, `ticket.schema.json`) |
+| `dev/` | 60 labelled threads (`dev/labelled/`), 40 unlabelled threads (`dev/unlabelled/`), and separate `self_labels.json` |
+| `ai-logs/` | Sanitized AI session transcript and collaboration summary |
+| `results.json` | Real scored metrics from `eval/run_split_eval.py` |
+| `DECISIONS.md` | 1-page engineering summary, rate-limit math, and failure analysis |
+| `render.yaml` | Render Web Service Blueprint configuration |
+
+---
+
+## Configuration & Rate-Limit Tuning
+
+Copy `.env.example` to `.env` and set `LLM_API_KEY`:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `LLM_PROVIDER` | `groq` | Supported: `groq`, `gemini`, `openrouter`, `ollama` |
+| `LLM_MODEL` | `openai/gpt-oss-120b` | Primary structured-output model |
+| `LLM_FALLBACK_MODEL` | `openai/gpt-oss-20b` | Fallback on persistent `429` / `5xx` |
+| `LLM_API_KEY` | *(required)* | Provider API key (passed via headers, never query params) |
+| `LLM_RPM` | `7` | Free-tier pacing to stay under Groq's `8,000 TPM` per-model cap; raise to `60`–`300` on paid keys |
+| `LLM_MAX_CONCURRENCY` | `1` | Raise to `8`–`16` with higher-tier keys |
+| `LLM_GLOBAL_BUDGET_S` | `100` | Global deadline before graceful degradation (well below `120s` contract) |
+| `MOCK_TOOLS_URL` | `http://localhost:8081` | Set to `http://mock-tools:8081` in Docker Compose |
+| `START_LOCAL_MOCK_TOOLS` | `0` | Auto-enabled in `agent/start.sh` when `MOCK_TOOLS_URL` is unset/localhost (single-container Render deploy) |
+| `DEMO_RPM` | `15` | Per-IP rate limit applied only to `/api/demo/*` (never `/process`) |
+
+---
+
+## Quick Start & Reproduction
+
+### 1. Docker Compose (Recommended)
+```bash
+cp .env.example .env   # add your LLM_API_KEY
+docker compose up --build
+```
+- Agent & UI: `http://localhost:8000` (`/`, `/app`, `/health`, `POST /process`)
+- Mock Tools: `http://localhost:8081`
+
+### 2. Local Python Setup & Tests
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
+pip install -r agent/requirements.txt -r eval/requirements.txt pytest pytest-asyncio
+
+# Run all 42 tests (23 agent + 19 mock-tools)
+pytest -v
+pytest mock-tools/tests -v
+```
+
+### 3. Reproduce Evaluation (`results.json`)
+Start `mock-tools` (port `8081`) and `agent` (port `8000`), then run:
+```bash
+python eval/make_split.py
+python eval/run_split_eval.py --agent http://localhost:8000/process --tools http://localhost:8081
+```
+Or run the starter-kit scripts directly:
+```bash
+python eval/run_dev.py --agent http://localhost:8000/process --tools http://localhost:8081 \
+  --threads dev/labelled/threads --out eval/outputs
+python eval/score.py --outputs eval/outputs --labels dev/labelled/labels --tools http://localhost:8081 --json
+```
