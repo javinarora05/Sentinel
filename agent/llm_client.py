@@ -217,7 +217,7 @@ class LLMClient:
         }
         resp = await self.client.post(
             url,
-            params={"key": self.settings.llm_api_key},
+            headers={"x-goog-api-key": self.settings.llm_api_key},
             json=body,
         )
         if resp.status_code == 429:

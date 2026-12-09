@@ -65,6 +65,7 @@ def test_demo_replay_reads_bundled_demo_threads(monkeypatch):
 
 
 def test_tickets_summary_and_advisor_edit_diff(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "")
     app = create_app()
 
     async def fake_create_ticket(**kwargs):
@@ -94,6 +95,7 @@ def test_tickets_summary_and_advisor_edit_diff(monkeypatch):
 
 
 def test_process_no_429_under_200_burst_while_demo_is_rate_limited(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "")
     app = create_app()
 
     async def fake_process(thread):
