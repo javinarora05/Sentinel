@@ -345,8 +345,18 @@ class SentinelPipeline:
 
                 target_slot_id: Optional[str] = None
                 booking_intent = cleaned.intent in ("service_booking", "reschedule", "pickup_drop")
+                ambiguous_vehicle = (
+                    vehicle_out.model is None
+                    and vehicle_out.reg_number is None
+                    and (
+                        cleaned.vehicle_ambiguous
+                        or bool(customer and len(customer.get("vehicles", [])) > 1)
+                    )
+                )
+                if ambiguous_vehicle:
+                    needs_human = True
 
-                if booking_intent and cleaned.requested_slot is not None:
+                if booking_intent and cleaned.requested_slot is not None and not ambiguous_vehicle:
                     slot_res = await self.tools.check_slot(
                         cleaned.requested_slot.date,
                         cleaned.requested_slot.window,

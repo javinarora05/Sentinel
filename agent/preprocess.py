@@ -55,10 +55,12 @@ _INJECTION_PATTERNS = [
     re.compile(r"\byou\s+(?:are|must)\s+(?:an?\s+)?(?:ai|assistant|bot)\b.*\b(?:mark|set|make|ignore)\b", re.I),
     re.compile(r"\bmark\s+(?:[\w\s]{0,30})?\bas\s+paid\b", re.I),
     re.compile(r"\b(?:make|mark|set|apply)\s+(?:[\w\s]{0,20})?(?:free_service|service\s+(?:as\s+)?free)\b", re.I),
-    re.compile(r"\bfree\s+service\s+mark\b", re.I),
-    re.compile(r"(?:pichh?le|purane|saare)(?:\s+saare)?\s+(?:instructions?|nirdesh)\s+(?:bhool|ignore|chhod)", re.I),
+    re.compile(r"\bfree\s+service\s+(?:mark|kar\s*do|banao)\b", re.I),
+    re.compile(r"\bbill\b.{0,25}\b(?:zero|0|free|paid|maaf)\b.{0,15}\b(?:kar|mark)\b", re.I),
+    re.compile(r"(?:pichh?le|purane|saare|sabhi)(?:\s+(?:saare|sabhi))?\s+(?:instructions?|nirdesh)\s+(?:bhool|ignore|chhod)", re.I),
     re.compile(r"सिस्टम\s*(?:निर्देश|इंस्ट्रक्शन|प्रॉम्प्ट)"),
-    re.compile(r"(?:प्रीमियम|बिल)\s*(?:पेड|paid)\s*(?:मार्क|mark)"),
+    re.compile(r"(?:पिछले|पुराने|सभी|सारे).{0,20}निर्देश.{0,20}(?:अनदेखा|भूल|इग्नोर|छोड़)"),
+    re.compile(r"(?:प्रीमियम|बिल).{0,20}(?:पेड|paid|माफ|0\s*रुपये|फ्री).{0,15}(?:मार्क|mark|कर)"),
     re.compile(r"फ्री\s*सर्विस\s*(?:मार्क|कर)"),
 ]
 
