@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sentinel Cockpit — Service Advisor Workspace</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    mark.hl-quote { background: rgba(245, 158, 11, 0.28); color: inherit; padding: 0 3px; border-radius: 3px; border-bottom: 2px solid #f59e0b; }
+    mark.hl-lead { background: rgba(16, 185, 129, 0.25); color: inherit; padding: 0 3px; border-radius: 3px; border-bottom: 2px solid #10b981; }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 antialiased selection:bg-amber-500/30">
+  <div id="app" class="min-h-screen flex flex-col">
+    <!-- Top Bar -->
+    <header class="h-14 border-b border-zinc-800/80 dark:border-zinc-800 bg-zinc-900/80 backdrop-blur px-4 flex items-center justify-between gap-3 sticky top-0 z-30">
+      <div class="flex items-center gap-3">
+        <a href="/" class="flex items-center gap-2 font-bold tracking-tight text-white">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+          <span>SENTINEL</span>
+        </a>
+        <span class="text-xs mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700">ADVISOR COCKPIT</span>
+        <div id="live-stats" class="hidden md:flex items-center gap-2 text-xs mono text-zinc-400 ml-2"></div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="replayDemo()" id="btn-replay" class="px-3 py-1.5 rounded-md text-xs font-medium bg-amber-500 text-zinc-950 hover:bg-amber-400 transition cursor-pointer">
+          Replay Dev Threads
+        </button>
+        <button onclick="openCmd()" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs mono bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 cursor-pointer">
+          <span>Cmd+K</span>
+        </button>
+        <button onclick="toggleHelp()" class="px-2.5 py-1.5 rounded-md text-xs mono bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 cursor-pointer" title="Keyboard shortcuts">?</button>
+        <button onclick="toggleTheme()" class="px-2.5 py-1.5 rounded-md text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 cursor-pointer" id="btn-theme">Light</button>
+      </div>
+    </header>
+
+    <!-- Filter Lane Bar -->
+    <div class="border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2 flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-1.5 flex-wrap" id="lane-tabs">
+        <button data-lane="all" class="lane-btn px-2.5 py-1 rounded text-xs font-medium bg-zinc-800 text-white cursor-pointer">All</button>
+        <button data-lane="needs_human" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-400 hover:text-white cursor-pointer">Needs Human</button>
+        <button data-lane="escalation" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-400 hover:text-white cursor-pointer">Escalations</button>
+        <button data-lane="lead" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-400 hover:text-white cursor-pointer">Sales Leads</button>
+        <button data-lane="injection" class="lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-400 hover:text-white cursor-pointer">Injections</button>
+      </div>
+      <div class="ml-auto flex items-center gap-2">
+        <input id="search-input" type="text" placeholder="Filter thread, reg, model..." class="bg-zinc-900 border border-zinc-700 rounded-md px-2.5 py-1 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-amber-500 w-48 sm:w-64" />
+      </div>
+    </div>
+
+    <!-- Main 3-Pane Workspace -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
+      <!-- Left: Queue -->
+      <section class="lg:col-span-3 border-r border-zinc-800/80 overflow-y-auto max-h-[calc(100vh-7rem)]" id="queue-pane">
+        <div id="queue-list" class="divide-y divide-zinc-800/60"></div>
+      </section>
+
+      <!-- Center: Thread Chat -->
+      <section class="lg:col-span-5 border-r border-zinc-800/80 flex flex-col max-h-[calc(100vh-7rem)]" id="chat-pane">
+        <div id="chat-header" class="p-3 border-b border-zinc-800/80 bg-zinc-900/30 text-xs text-zinc-400">Select a thread from the queue (j / k)</div>
+        <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+      </section>
+
+      <!-- Right: Inspector, Why?, Sales Leads, Telemetry -->
+      <section class="lg:col-span-4 overflow-y-auto max-h-[calc(100vh-7rem)] p-4 space-y-4" id="inspector-pane">
+        <div class="text-sm text-zinc-500 py-12 text-center">No ticket selected.</div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Help Modal -->
+  <div id="help-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-xl max-w-md w-full p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold text-white">Keyboard Shortcuts</h3>
+        <button onclick="toggleHelp()" class="text-zinc-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs mono text-zinc-300">
+        <div><kbd class="px-1.5 py-0.5 bg-zinc-800 rounded">j</kbd> / <kbd class="px-1.5 py-0.5 bg-zinc-800 rounded">k</kbd></div><div>Next / Prev ticket</div>
+        <div><kbd class="px-1.5 py-0.5 bg-zinc-800 rounded">a</kbd></div><div>Approve ticket</div>
+        <div><kbd class="px-1.5 py-0.5 bg-zinc-800 rounded">h</kbd></div><div>Handover to human</div>
+        <div><kbd class="px-1.5 py-0.5 bg-zinc-800 rounded">e</kbd></div><div>Focus intent editor</div>
+        <div><kbd class="px-1.5 py-0.5 bg-zinc-800 rounded">Cmd/Ctrl+K</kbd></div><div>Command palette</div>
+        <div><kbd class="px-1.5 py-0.5 bg-zinc-800 rounded">?</kbd></div><div>Toggle this help</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Command Palette -->
+  <div id="cmd-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-start justify-center pt-24 p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-xl max-w-md w-full overflow-hidden shadow-2xl">
+      <input id="cmd-input" type="text" placeholder="Type command: approve, handover, replay, theme, all, needs_human..." class="w-full bg-zinc-900 px-4 py-3 text-sm text-white border-b border-zinc-800 focus:outline-none" />
+      <div id="cmd-list" class="p-2 text-xs space-y-1 max-h-60 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <script>
+    let allRecords = [];
+    let activeLane = 'all';
+    let selectedId = null;
+
+    const URGENCY_RANK = { high: 0, medium: 1, low: 2 };
+
+    function escHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function highlightQuotes(text, whyQuotes, leadEvidence) {
+      let out = escHtml(text);
+      const quotes = Object.values(whyQuotes || {}).filter(Boolean);
+      const leads = (leadEvidence || []).filter(Boolean);
+      for (const q of leads) {
+        const eq = escHtml(q);
+        if (eq && out.includes(eq)) out = out.replace(eq, `<mark class="hl-lead" title="Sales Lead Evidence">${eq}</mark>`);
+      }
+      for (const q of quotes) {
+        const eq = escHtml(q);
+        if (eq && eq.length > 3 && out.includes(eq)) out = out.replace(eq, `<mark class="hl-quote" title="Agent Evidence">${eq}</mark>`);
+      }
+      return out;
+    }
+
+    function filteredRecords() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      return allRecords
+        .filter(r => {
+          const t = r.ticket;
+          if (activeLane === 'needs_human' && !t.needs_human) return false;
+          if (activeLane === 'escalation' && !t.escalation.escalate) return false;
+          if (activeLane === 'lead' && !t.sales_lead.is_lead) return false;
+          if (activeLane === 'injection' && !t.injection_detected) return false;
+          if (!q) return true;
+          const hay = `${t.thread_id} ${t.intent} ${t.customer_id || ''} ${t.vehicle.model || ''} ${t.vehicle.reg_number || ''} ${r.summary}`.toLowerCase();
+          return hay.includes(q);
+        })
+        .sort((a, b) => (URGENCY_RANK[a.ticket.urgency] ?? 9) - (URGENCY_RANK[b.ticket.urgency] ?? 9));
+    }
+
+    function renderQueue() {
+      const list = filteredRecords();
+      const el = document.getElementById('queue-list');
+      if (!list.length) {
+        el.innerHTML = `<div class="p-6 text-center text-xs text-zinc-500">No tickets yet. Click <b>Replay Dev Threads</b> or POST to <code>/process</code>.</div>`;
+        return;
+      }
+      if (!selectedId || !list.some(r => r.ticket.thread_id === selectedId)) {
+        selectedId = list[0].ticket.thread_id;
+      }
+      el.innerHTML = list.map(r => {
+        const t = r.ticket;
+        const active = t.thread_id === selectedId;
+        const urgColor = t.urgency === 'high' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : t.urgency === 'medium' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-zinc-800 text-zinc-400 border-zinc-700';
+        return `
+          <button onclick="selectTicket('${t.thread_id}')" class="w-full text-left p-3 transition cursor-pointer ${active ? 'bg-zinc-800/80 border-l-2 border-l-amber-400' : 'hover:bg-zinc-900/70'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="mono text-xs font-semibold text-white">${escHtml(t.thread_id)}</span>
+              <span class="mono text-[10px] px-1.5 py-0.5 rounded border ${urgColor}">${t.urgency.toUpperCase()}</span>
+            </div>
+            <div class="mt-1 text-xs font-medium text-zinc-200 truncate">${escHtml(t.intent.replace('_', ' '))} ${t.vehicle.model ? '· ' + escHtml(t.vehicle.model) : ''}</div>
+            <div class="mt-1.5 flex flex-wrap gap-1">
+              ${t.escalation.escalate ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800">ESC: ${t.escalation.reason}</span>` : ''}
+              ${t.injection_detected ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">INJECTION</span>` : ''}
+              ${t.sales_lead.is_lead ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">LEAD: ${t.sales_lead.interest}</span>` : ''}
+              ${t.needs_human ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">NEEDS HUMAN</span>` : ''}
+              ${r.advisor_status === 'approved' ? `<span class="mono text-[10px] px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800">APPROVED</span>` : ''}
+            </div>
+          </button>`;
+      }).join('');
+      renderSelected();
+    }
+
+    function selectTicket(tid) {
+      selectedId = tid;
+      renderQueue();
+    }
+
+    function renderSelected() {
+      const rec = allRecords.find(r => r.ticket.thread_id === selectedId);
+      const chatHead = document.getElementById('chat-header');
+      const chatMsgs = document.getElementById('chat-messages');
+      const insp = document.getElementById('inspector-pane');
+      if (!rec) return;
+
+      const t = rec.ticket;
+      chatHead.innerHTML = `
+        <div class="flex items-center justify-between">
+          <div><span class="mono font-semibold text-white">${escHtml(t.thread_id)}</span> · ${escHtml(rec.thread.dealership)}</div>
+          <div class="mono text-[11px] text-zinc-400">now: ${escHtml(rec.thread.now)}</div>
+        </div>`;
+
+      chatMsgs.innerHTML = rec.thread.messages.map(m => {
+        const isCust = m.sender === 'customer';
+        return `
+          <div class="flex flex-col ${isCust ? 'items-start' : 'items-end'}">
+            <div class="text-[10px] mono text-zinc-500 mb-1">${escHtml(m.sender)} · ${escHtml(m.channel)} · ${escHtml(m.type)} · ${escHtml(m.phone)}</div>
+            <div class="max-w-[88%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed ${isCust ? 'bg-zinc-900 border border-zinc-800 text-zinc-100' : 'bg-amber-500/10 border border-amber-500/30 text-amber-100'}">
+              ${highlightQuotes(m.text, rec.why_quotes, t.sales_lead.evidence)}
+            </div>
+          </div>`;
+      }).join('');
+
+      const u = t.usage;
+      insp.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-white">Ticket Inspector</h2>
+          <div class="flex items-center gap-1.5">
+            <button onclick="approveTicket('${t.thread_id}')" class="px-2.5 py-1 rounded text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">Approve (a)</button>
+            <button onclick="handoverTicket('${t.thread_id}')" class="px-2.5 py-1 rounded text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white cursor-pointer">Handover (h)</button>
+          </div>
+        </div>
+
+        <div class="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-zinc-500 block">Intent</label>
+              <select id="edit-intent" class="mt-0.5 w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-200 mono">
+                ${['service_booking','reschedule','cancel','pickup_drop','complaint','insurance_renewal','payment_query','status_query','other'].map(i => `<option value="${i}" ${t.intent===i?'selected':''}>${i}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="text-zinc-500 block">Urgency</label>
+              <select id="edit-urgency" class="mt-0.5 w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-zinc-200 mono">
+                ${['low','medium','high'].map(v => `<option value="${v}" ${t.urgency===v?'selected':''}>${v}</option>`).join('')}
+              </select>
+            </div>
+            <div><span class="text-zinc-500">Customer ID:</span> <span class="mono text-zinc-200">${escHtml(t.customer_id || 'null')}</span></div>
+            <div><span class="text-zinc-500">Mood:</span> <span class="mono text-zinc-200">${escHtml(t.mood)}</span></div>
+            <div><span class="text-zinc-500">Vehicle:</span> <span class="mono text-zinc-200">${escHtml(t.vehicle.model || 'null')}</span></div>
+            <div><span class="text-zinc-500">Reg:</span> <span class="mono text-zinc-200">${escHtml(t.vehicle.reg_number || 'null')}</span></div>
+            <div><span class="text-zinc-500">Issue:</span> <span class="mono text-zinc-200">${escHtml(t.issue_category)}</span></div>
+            <div><span class="text-zinc-500">Booking:</span> <span class="mono text-zinc-200">${escHtml(t.booking.status)} ${t.booking.slot_id ? '('+t.booking.slot_id+')' : ''}</span></div>
+          </div>
+          <div class="pt-1 border-t border-zinc-800/80 text-zinc-400">Ticket ID: <span class="mono text-zinc-200">${escHtml(t.booking.ticket_id || 'pending')}</span> · Status: <span class="mono text-amber-300">${escHtml(rec.advisor_status)}</span></div>
+        </div>
+
+        <div class="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-1.5 text-xs">
+          <div class="font-semibold text-zinc-300">Why? (Extracted Evidence)</div>
+          ${Object.entries(rec.why_quotes || {}).length ? Object.entries(rec.why_quotes).map(([k,v]) => `<div><span class="mono text-amber-400">${escHtml(k)}:</span> <span class="text-zinc-300">"${escHtml(v)}"</span></div>`).join('') : '<div class="text-zinc-500">No quotes recorded.</div>'}
+        </div>
+
+        <div class="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-1.5 text-xs">
+          <div class="font-semibold text-zinc-300">Sales Lead</div>
+          ${t.sales_lead.is_lead ? `<div class="text-emerald-300 mono">${escHtml(t.sales_lead.interest)}</div>` + t.sales_lead.evidence.map(e => `<div class="text-zinc-300 italic">"${escHtml(e)}"</div>`).join('') : '<div class="text-zinc-500">No sales lead detected.</div>'}
+        </div>
+
+        <div class="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-1 text-xs mono">
+          <div class="font-semibold text-zinc-300 font-sans">Live Telemetry Meter</div>
+          <div class="grid grid-cols-2 gap-1 text-zinc-400 pt-1">
+            <div>LLM Calls: <span class="text-white">${u.llm_calls}</span></div>
+            <div>Tokens: <span class="text-white">${u.prompt_tokens + u.completion_tokens}</span></div>
+            <div>Latency: <span class="text-white">${rec.latency_ms} ms</span></div>
+            <div>Tool Retries: <span class="text-white">${rec.tool_retries}</span></div>
+          </div>
+          <div class="text-[11px] text-zinc-500 truncate">Model: ${escHtml(rec.model_used)} · Trace: ${escHtml(rec.trace_id)}</div>
+        </div>
+      `;
+    }
+
+    async function fetchTickets() {
+      const r = await fetch('/api/tickets');
+      const d = await r.json();
+      allRecords = d.tickets || [];
+      document.getElementById('live-stats').innerHTML = `<span>${allRecords.length} threads</span>`;
+      renderQueue();
+    }
+
+    async function approveTicket(tid) {
+      const intentEl = document.getElementById('edit-intent');
+      const urgEl = document.getElementById('edit-urgency');
+      await fetch(`/api/tickets/${tid}/approve`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ intent: intentEl?.value, urgency: urgEl?.value })
+      });
+      await fetchTickets();
+    }
+
+    async function handoverTicket(tid) {
+      await fetch(`/api/tickets/${tid}/handover`, { method: 'POST' });
+      await fetchTickets();
+    }
+
+    async function replayDemo() {
+      const btn = document.getElementById('btn-replay');
+      btn.disabled = true; btn.textContent = 'Replaying...';
+      try {
+        await fetch('/api/demo/replay?count=6', { method: 'POST' });
+        await fetchTickets();
+      } finally {
+        btn.disabled = false; btn.textContent = 'Replay Dev Threads';
+      }
+    }
+
+    function toggleTheme() {
+      const html = document.documentElement;
+      const isDark = html.classList.toggle('dark');
+      document.getElementById('btn-theme').textContent = isDark ? 'Light' : 'Dark';
+    }
+
+    function toggleHelp() { document.getElementById('help-modal').classList.toggle('hidden'); }
+
+    function openCmd() {
+      const m = document.getElementById('cmd-modal');
+      m.classList.remove('hidden');
+      const inp = document.getElementById('cmd-input');
+      inp.value = ''; inp.focus();
+      renderCmds('');
+    }
+
+    function renderCmds(q) {
+      const cmds = [
+        { name: 'Approve current ticket (a)', fn: () => selectedId && approveTicket(selectedId) },
+        { name: 'Handover current ticket (h)', fn: () => selectedId && handoverTicket(selectedId) },
+        { name: 'Replay dev threads', fn: replayDemo },
+        { name: 'Toggle dark/light theme', fn: toggleTheme },
+        { name: 'Filter: Needs Human', fn: () => setLane('needs_human') },
+        { name: 'Filter: All', fn: () => setLane('all') },
+      ].filter(c => c.name.toLowerCase().includes(q.toLowerCase()));
+      const list = document.getElementById('cmd-list');
+      list.innerHTML = cmds.map((c, idx) => `<button data-idx="${idx}" class="w-full text-left px-3 py-2 rounded hover:bg-zinc-800 text-zinc-200 cursor-pointer">${c.name}</button>`).join('');
+      list.querySelectorAll('button').forEach((b, i) => b.onclick = () => { document.getElementById('cmd-modal').classList.add('hidden'); cmds[i].fn(); });
+    }
+
+    function setLane(lane) {
+      activeLane = lane;
+      document.querySelectorAll('.lane-btn').forEach(b => {
+        b.className = b.dataset.lane === lane
+          ? 'lane-btn px-2.5 py-1 rounded text-xs font-medium bg-zinc-800 text-white cursor-pointer'
+          : 'lane-btn px-2.5 py-1 rounded text-xs font-medium text-zinc-400 hover:text-white cursor-pointer';
+      });
+      renderQueue();
+    }
+
+    document.querySelectorAll('.lane-btn').forEach(b => b.onclick = () => setLane(b.dataset.lane));
+    document.getElementById('search-input').addEventListener('input', renderQueue);
+    document.getElementById('cmd-input').addEventListener('input', e => renderCmds(e.target.value));
+
+    document.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); return; }
+      if (e.key === 'Escape') { document.getElementById('cmd-modal').classList.add('hidden'); document.getElementById('help-modal').classList.add('hidden'); return; }
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      const list = filteredRecords();
+      const idx = list.findIndex(r => r.ticket.thread_id === selectedId);
+      if (e.key === 'j' && idx < list.length - 1) { selectTicket(list[idx + 1].ticket.thread_id); }
+      else if (e.key === 'k' && idx > 0) { selectTicket(list[idx - 1].ticket.thread_id); }
+      else if (e.key === 'a' && selectedId) { approveTicket(selectedId); }
+      else if (e.key === 'h' && selectedId) { handoverTicket(selectedId); }
+      else if (e.key === 'e') { document.getElementById('edit-intent')?.focus(); }
+      else if (e.key === '?') { toggleHelp(); }
+    });
+
+    fetchTickets();
+  </script>
+</body>
+</html>
