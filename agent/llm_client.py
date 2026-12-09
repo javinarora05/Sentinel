@@ -108,8 +108,9 @@ class AdaptiveModelPacer:
     or response headers signal low remaining tokens/requests.
     """
 
-    def __init__(self, min_token_headroom: int = 2200):
+    def __init__(self, min_token_headroom: int = 2800, tight_tpm_threshold: int = 30000):
         self.min_token_headroom = min_token_headroom
+        self.tight_tpm_threshold = tight_tpm_threshold
         self._states: dict[str, _ModelQuotaState] = {}
         self._lock = asyncio.Lock()
 
@@ -125,10 +126,9 @@ class AdaptiveModelPacer:
             now = time.monotonic()
             target = max(now, st.cooldown_until, st.next_allowed)
             wait = target - now
-            remaining = deadline - now
-            # Stay on the stronger primary model for short token-refill waits;
-            # spill over to fallback only when primary wait is long (>18s) or risks the deadline.
-            if has_fallback and wait > 0 and (wait > 18.0 or (now + wait) >= (deadline - 15.0)):
+            # Stay on the stronger primary model for normal token-refill waits (<=22s);
+            # spill over to fallback only when wait exceeds 22s or risks the deadline.
+            if has_fallback and wait > 0 and (wait > 22.0 or (now + wait) >= (deadline - 15.0)):
                 return False
             if (now + wait) >= (deadline - 0.5):
                 raise BudgetExhaustedError(
@@ -140,23 +140,32 @@ class AdaptiveModelPacer:
             await asyncio.sleep(wait)
         return True
 
-    async def on_success(self, model: str, headers: Mapping[str, str]) -> None:
+    async def on_success(self, model: str, headers: Mapping[str, str], tokens_used: int = 0) -> None:
         async with self._lock:
             st = self._state(model)
             st.consecutive_429 = 0
-            if st.pacing_interval > 0:
-                st.pacing_interval = max(0.0, st.pacing_interval - 0.5)
 
             now = time.monotonic()
+            lim_tok = _parse_int_header(headers, "x-ratelimit-limit-tokens")
             rem_req = _parse_int_header(headers, "x-ratelimit-remaining-requests")
             rem_tok = _parse_int_header(headers, "x-ratelimit-remaining-tokens")
             rst_req = parse_duration_seconds(headers.get("x-ratelimit-reset-requests"))
             rst_tok = parse_duration_seconds(headers.get("x-ratelimit-reset-tokens"))
 
+            # If provider reports a tight TPM ceiling (e.g. Groq 8,000 TPM), pace by actual token refill rate;
+            # on permissive/high-quota providers, decay pacing back to 0.
+            if lim_tok is not None and 0 < lim_tok < self.tight_tpm_threshold and tokens_used > 0:
+                refill_per_s = lim_tok / 60.0
+                target_interval = min(20.0, max(1.0, (tokens_used * 0.95) / refill_per_s))
+                st.pacing_interval = target_interval
+                st.next_allowed = max(st.next_allowed, now + target_interval)
+            elif st.pacing_interval > 0:
+                st.pacing_interval = max(0.0, st.pacing_interval - 0.5)
+
             if rem_req is not None and rem_req <= 0 and rst_req is not None and rst_req > 0:
-                st.cooldown_until = max(st.cooldown_until, now + min(rst_req, 15.0))
+                st.cooldown_until = max(st.cooldown_until, now + min(rst_req, 22.0))
             if rem_tok is not None and rem_tok < self.min_token_headroom and rst_tok is not None and rst_tok > 0:
-                st.cooldown_until = max(st.cooldown_until, now + min(rst_tok, 15.0))
+                st.cooldown_until = max(st.cooldown_until, now + min(rst_tok, 22.0))
 
     async def on_rate_limit(
         self,
@@ -280,7 +289,7 @@ class LLMClient:
                         raw, pt, ct, resp_headers = await self._call_provider(model, system_prompt, user_prompt)
                         total_prompt += pt
                         total_completion += ct
-                    await self._pacer.on_success(model, resp_headers)
+                    await self._pacer.on_success(model, resp_headers, tokens_used=pt + ct)
                     parsed = _extract_json(raw)
                     res = LLMResult(
                         raw_text=raw,
@@ -298,7 +307,7 @@ class LLMClient:
                     last_err = exc
                     wait_s = await self._pacer.on_rate_limit(model, exc.retry_after, exc.headers)
                     remaining = deadline - time.monotonic()
-                    if has_fallback and (attempt >= 1 or wait_s > min(15.0, remaining - 12.0)):
+                    if has_fallback and (attempt >= 1 or wait_s > min(22.0, remaining - 15.0)):
                         switch_model = True
                     elif wait_s >= remaining - 0.8:
                         raise BudgetExhaustedError(f"429 backoff ({wait_s:.1f}s) exceeds remaining budget") from exc
