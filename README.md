@@ -53,7 +53,7 @@ Serves the agent on `http://localhost:8000` and `mock-tools` (`15%` simulated `5
 
 ## Testing & Verification Commands
 ```bash
-pytest -v                    # 36 agent tests (security, CSRF, proxy IP, SQLite, privacy, load, rules)
+pytest -v                    # 50 agent tests (security, CSRF, proxy IP, SQLite, privacy, load, rules, prompt, reliability)
 pytest mock-tools/tests -v   # 19 mock-tools tests (lookup, slots, idempotency, 503 failure injection)
 ```
 
@@ -71,4 +71,4 @@ Measured against `mock-tools` (`FAILURE_RATE=0.15`, `MIN_DELAY_MS=1000`, `MAX_DE
 
 ## Screenshots & Deployment Status
 - Cockpit UI (Phase 3): [Light](agent/static/assets/cockpit-light.png) · [Dark](agent/static/assets/cockpit-dark.png)
-- Existing live Render URL: `https://sentinel-ch1i.onrender.com/` *(reachable in pre-Phase-1–5 state; current local Phase 1–5 security, anonymization, UI, and documentation updates await push/deploy approval).*
+- Existing live Render URL: `https://sentinel-ch1i.onrender.com/` *(deployed from pushed `origin/main` through `ede3e05` with Phases 1–7 hardening, anonymized `SIM001`–`SIM014` demo queue, SQLite `/tmp` ephemeral storage, and browser-local Demo actions; current uncommitted local Phase 7B/7C fixes and documentation updates are not yet pushed or deployed to Render).*

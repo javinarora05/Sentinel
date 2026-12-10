@@ -24,6 +24,72 @@ from .preprocess import PreprocessedThread, norm_reg
 _SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema" / "ticket.schema.json"
 _VALIDATOR = Draft202012Validator(json.loads(_SCHEMA_PATH.read_text(encoding="utf-8")))
 
+_FAULT_CATEGORIES = {
+    "brakes",
+    "ac",
+    "engine",
+    "electrical",
+    "battery",
+    "tyres",
+    "body_paint",
+    "noise_vibration",
+}
+_HISTORICAL_FAULT_RE = re.compile(
+    r"\b(?:last\s+(?:month|week|year|time|visit)|earlier|previously|before|"
+    r"already\s+(?:fixed|repaired|resolved|done)|was\s+(?:fixed|repaired|resolved)|"
+    r"pichle\s+(?:mahine|hafte)|pehle|thik\s+ho\s+gaya\s+tha|karwaya\s+tha)\b",
+    re.I,
+)
+_RESOLVED_OR_NEGATED_RE = re.compile(
+    r"\b(?:no\s+longer|anymore|any\s+more|"
+    r"(?:is|are|got|seems)\s+(?:fixed|repaired|resolved|fine|okay|ok)(?:\s+now)?|"
+    r"(?:fixed|repaired|resolved|working\s+fine)\s+now|"
+    r"theek\s+ho\s+gaya|ab\s+(?:theek|thik)\s+hai)\b",
+    re.I,
+)
+_CLAUSE_SPLIT_RE = re.compile(r"[.!?\n;]+|\b(?:but|lekin|par|however)\b", re.I)
+_ACTIVE_FAULT_RE = re.compile(
+    r"\b(?:not\s+working|nahi\s+(?:chal|ho)|stopped\s+(?:working|cooling)|band\s+ho\s+gaya|"
+    r"(?:problem|issue|fault)\s+(?:has\s+)?started(?:\s+again)?|"
+    r"started\s+(?:failing|leaking|knocking|making)|"
+    r"leaking|knocking|noise|smell|fail(?:ed|ing)?|broken|"
+    r"dead|discharge|overheating|vibrating|stalling|smoking)\b",
+    re.I,
+)
+
+
+def _resolve_issue_category(ext: LLMExtraction, prep: PreprocessedThread) -> str:
+    """Clear non-fault leakage on non-repair intents; on reschedule require an unresolved active fault clause."""
+    if ext.intent in ("other", "payment_query", "insurance_renewal", "cancel", "status_query"):
+        return "none"
+    if ext.intent == "reschedule":
+        if ext.issue_category not in _FAULT_CATEGORIES:
+            return "none"
+        latest_turn = (prep.customer_texts[-1] if prep.customer_texts else "").strip()
+        if not latest_turn:
+            return "none"
+
+        # Verify provenance: only trust why_quotes["issue"] if it belongs to the latest customer turn
+        issue_quote = (ext.why_quotes.get("issue") or "").strip()
+        if issue_quote:
+            if _norm_ws(issue_quote) not in _norm_ws(latest_turn):
+                return "none"
+            if not _ACTIVE_FAULT_RE.search(issue_quote) or _RESOLVED_OR_NEGATED_RE.search(issue_quote):
+                return "none"
+
+        # Track fault state left-to-right across clauses so negated/resolved clauses override earlier ones
+        clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(latest_turn) if c.strip()]
+        active_fault = False
+        for clause in clauses:
+            if _HISTORICAL_FAULT_RE.search(clause) or _RESOLVED_OR_NEGATED_RE.search(clause):
+                active_fault = False
+            elif _ACTIVE_FAULT_RE.search(clause):
+                active_fault = True
+        if not active_fault:
+            return "none"
+        return ext.issue_category
+    return ext.issue_category
+
 
 def _norm_ws(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
@@ -127,9 +193,7 @@ def apply_rules(
         mood = "angry"
 
     # Issue category guardrails
-    issue = ext.issue_category
-    if ext.intent in ("other", "payment_query", "insurance_renewal"):
-        issue = "none"
+    issue = _resolve_issue_category(ext, prep)
 
     # Slot only applies to booking intents
     req_slot: Optional[RequestedSlot] = ext.requested_slot
